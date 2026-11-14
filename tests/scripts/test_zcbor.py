@@ -17,6 +17,8 @@ from tempfile import mkdtemp, NamedTemporaryFile
 from shutil import rmtree
 from os import linesep, environ
 import warnings
+from contextlib import redirect_stdout
+from io import StringIO
 
 try:
     import zcbor
@@ -4270,6 +4272,150 @@ class TestYamlCompatKeys(PopenTest, TempdTest):
                     cbor_hex,
                 )
                 self.assertEqual(cbor_hex, out.strip())
+
+
+class TestInvalidInputData(PopenTest, TempdTest):
+    invalid = b"Invalid input data: "
+    nonconforming = b"Data does not conform to the CDDL: "
+
+    def assert_input_error(self, args, data, exp_msg):
+        """Check that the command fails with exp_msg on stderr, and prints nothing to stdout."""
+        stdout, stderr = self.popen_test(args, data, exp_retcode=1)
+        self.assertEqual(b"", stdout)
+        self.assertTrue(stderr.startswith(exp_msg), stderr)
+        self.assertNotIn(b"Traceback", stderr)
+        self.assertNotIn(b"Data did not decode correctly", stderr)
+        return stderr
+
+    def test_invalid_input_data(self):
+        """Test that invalid input data gives a short error message instead of a traceback."""
+        invalid, nonconforming = self.invalid, self.nonconforming
+        wrong_type = nonconforming + b"TSTR: Wrong type"
+        cddl_path = Path(self.tempd, "list.cddl")
+        cddl_path.write_text("T = [uint, tstr]", encoding="utf-8")
+        for cmd in ("validate", "convert"):
+            args = ["zcbor", cmd, "-c", str(cddl_path), "-t", "T", "-i", "-", "--input-as"]
+            if cmd == "convert":
+                args = args[:-1] + ["-o", "-", "--output-as", "json", "--input-as"]
+            self.popen_test(args + ["cbor"], bytes.fromhex("82016161"))
+            for input_as, data, exp_msg in (
+                ("cbor", bytes.fromhex("8201"), invalid),  # Truncated
+                ("cbor", bytes.fromhex("820102"), wrong_type),
+                ("cborhex", b"zz", invalid),
+                ("yaml", b"[1, ", invalid),
+                ("yaml", b"\xff\xfe", invalid),
+                ("yaml", b"[1, 2]", wrong_type),
+                ("json", b"[1, ", invalid),
+                ("json", b"[1, 2]", wrong_type),
+            ):
+                with self.subTest(cmd=cmd, input_as=input_as, data=data):
+                    self.assert_input_error(args + [input_as], data, exp_msg)
+
+    def test_invalid_yaml_compat_data(self):
+        """Test that malformed zcbor_* maps give a short error message instead of a traceback."""
+        cddl_path = Path(self.tempd, "types.cddl")
+        cddl_path.write_text(
+            "M = {* int => int}\nT = #6.1000(int)\nF16 = float16\nF32 = float32\nF64 = float64\n",
+            encoding="utf-8",
+        )
+        for cmd in ("validate", "convert"):
+            args = ["zcbor", cmd, "-c", str(cddl_path), "-i", "-", "--input-as", "json"]
+            args += ["--yaml-compatibility"]
+            if cmd == "convert":
+                args += ["-o", "-", "--output-as", "json"]
+            for typ, data in (
+                ("M", b'{"zcbor_keyval0": {"key": 1, "val": 2}}'),
+                ("T", b'{"zcbor_tag": 1000, "zcbor_tag_val": 1}'),
+                ("F16", b'{"zcbor_float16": 1.5}'),
+                ("F32", b'{"zcbor_float32": 1.5}'),
+                ("F64", b'{"zcbor_float64": 1.5}'),
+            ):
+                self.popen_test(args + ["-t", typ], data)
+            for typ, data in (
+                ("M", b'{"zcbor_keyval0": {"key": 1}}'),
+                ("M", b'{"zcbor_keyval0": null}'),
+                ("T", b'{"zcbor_tag": "x", "zcbor_tag_val": 1}'),
+                ("T", b'{"zcbor_tag": -1, "zcbor_tag_val": 1}'),
+                ("F16", b'{"zcbor_float16": "x"}'),
+                ("F16", b'{"zcbor_float16": null}'),
+                ("F16", b'{"zcbor_float16": 1e10}'),
+                ("F32", b'{"zcbor_float32": 1e300}'),
+                ("F64", b'{"zcbor_float64": null}'),
+            ):
+                with self.subTest(cmd=cmd, data=data):
+                    self.assert_input_error(args + ["-t", typ], data, self.invalid)
+
+    def test_union_errors(self):
+        """Test that a failed union lists the error of each member, also when nested."""
+        cddl_path = Path(self.tempd, "union.cddl")
+        cddl_path.write_text('T = uint / tstr\nM = {"a" => uint / tstr}\n', encoding="utf-8")
+        for cmd in ("validate", "convert"):
+            args = ["zcbor", cmd, "-c", str(cddl_path), "-i", "-", "--input-as", "json"]
+            if cmd == "convert":
+                args += ["-o", "-", "--output-as", "json"]
+            for typ, data in (("T", b"[]"), ("M", b'{"a": []}')):
+                with self.subTest(cmd=cmd, typ=typ):
+                    stderr = self.assert_input_error(
+                        args + ["-t", typ], data, self.nonconforming + b"No matches for union"
+                    )
+                    self.assertIn(b"\n  UINT: Wrong type", stderr)
+                    self.assertIn(b"\n  TSTR: Wrong type", stderr)
+                    self.assertNotIn(b"Errors:", stderr)
+
+    def test_invalid_cbor_bstr(self):
+        """Test that a bstr whose contents don't match its .cbor type gives a CDDL error, while
+        malformed outer data still gives an invalid input error."""
+        cddl_path = Path(self.tempd, "cbor_bstr.cddl")
+        cddl_path.write_text("T = [bstr .cbor uint]\nR = [* bstr .cbor uint]\n", encoding="utf-8")
+        for cmd in ("validate", "convert"):
+            args = ["zcbor", cmd, "-c", str(cddl_path), "-i", "-"]
+            if cmd == "convert":
+                args += ["-o", "-", "--output-as", "cborhex"]
+            hex_args = args + ["--input-as", "cborhex"]
+            json_args = args + ["--input-as", "json", "--yaml-compatibility"]
+            for typ, data in (("T", b"814101"), ("R", b"8241014102")):
+                self.popen_test(hex_args + ["-t", typ], data)
+            self.popen_test(json_args + ["-t", "R"], b'[{"zcbor_bstr": "01"}]')
+            for in_args, typ, data, exp_msg in (
+                (hex_args, "T", b"814118", self.nonconforming + b"Invalid CBOR in .cbor bstr: "),
+                (hex_args, "T", b"8140", self.nonconforming),  # Empty bstr
+                (hex_args, "T", b"814160", self.nonconforming),  # tstr in bstr
+                (hex_args, "R", b"8241014118", self.nonconforming),
+                (hex_args, "T", b"8141", self.invalid),  # Truncated outer data
+                (json_args, "R", b'[{"zcbor_bstr": "01"}, {"zcbor_bstr": "18"}]', self.nonconforming),
+                (json_args, "R", b'[{"zcbor_bstr": "zz"}]', self.invalid),
+            ):
+                with self.subTest(cmd=cmd, typ=typ, data=data):
+                    self.assert_input_error(in_args + ["-t", typ], data, exp_msg)
+
+    def test_yaml_compat_key_errors(self):
+        """Test that unsupported zcbor_keyval keys give a short error message."""
+        cddl_path = Path(self.tempd, "any_map.cddl")
+        cddl_path.write_text("M = {* any => any}\nI = {* int => int}\n", encoding="utf-8")
+        args = ["zcbor", "convert", "-c", str(cddl_path), "-i", "-", "-o", "-", "--yaml-compatibility"]
+        for typ, input_as, data, exp_msg in (
+            ("I", "json", b'{"zcbor_keyval0": {"key": {}, "val": 2}}', self.nonconforming),
+            ("I", "json", b'{"zcbor_keyval0": {"key": [[1]], "val": 2}}', self.nonconforming),
+            ("M", "yaml", b"{zcbor_keyval0: {key: !!set {1: null}, val: 2}}", self.invalid),
+        ):
+            with self.subTest(data=data):
+                self.assert_input_error(
+                    args + ["-t", typ, "--input-as", input_as, "--output-as", "json"], data, exp_msg
+                )
+
+    def test_union_errors_api(self):
+        """Test that decode_obj() prints nothing, and doesn't keep errors from earlier calls."""
+        cddl = zcbor.DataTranslator.from_cddl(cddl_string="T = uint / tstr", default_max_qty=16)
+        translator = cddl.my_types["T"]
+        messages = []
+        for _ in range(2):
+            with redirect_stdout(StringIO()) as stdout:
+                with self.assertRaises(zcbor.CddlValidationError) as e:
+                    translator.decode_obj([], True)
+            self.assertEqual("", stdout.getvalue())
+            messages.append(str(e.exception))
+        self.assertIn("UINT: Wrong type", messages[0])
+        self.assertLessEqual(len(messages[1]), len(messages[0]))
 
 
 if __name__ == "__main__":
