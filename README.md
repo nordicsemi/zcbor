@@ -444,6 +444,7 @@ The following is a list of limitations and missing features:
  * Generated code does not store `any` (or e.g. `cbor-any`): decoding skips it, encoding writes `nil`, and the struct has no member for it. zcbor gives a warning when generating such code.
  * Using `&()` to turn groups into choices (unions). `&()` is supported when used with `.bits`.
  * Representation Types (`#x.y`), except for tags (`#6.y(foo)`) which are supported.
+ * Tags above 0xffffffff (UINT32_MAX), integers below -0x8000000000000000 (INT64_MIN), `int` values above 0x7fffffffffffffff (INT64_MAX), and integer ranges with only such values (e.g. `int .ge 0x8000000000000000`), in generated code.
  * Unwrapping (`~`)
  * The control operators `.regexp`, `.ne`, `.and`, and `.within` from RFC8610.
  * The control operators `.sdnv`, `.sdnvseq`, and `.oid` from RFC9090.

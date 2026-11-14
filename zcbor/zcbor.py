@@ -1689,6 +1689,7 @@ class CddlParser:
     def add_tag(self, tag):
         self.add_modifier("tag", no_duplicates=False)
         self.tags.append(int(tag))
+        check_cbor_int(self.tags[-1], "Tag")
 
     # A dict with lists of regexes and their corresponding handlers.
     # This is a dict in case multiple inheritors of CddlParser are used at once, in which case
@@ -2852,6 +2853,51 @@ class CodeGenerator(CddlXcoder):
             if entry not in cddl_res.my_types:
                 raise cddl_class.unknown_type_error(entry, cddl_res.my_control_groups, "entry type")
         return cddl_res
+
+    def check_code_limits(self):
+        """Check that the tags (uint32_t) and integer values (int64_t) fit in the generated code.
+
+        This is done while generating code, so only for the types that code is generated for.
+        """
+        for tag in self.tags:
+            if tag > UINT32_MAX:
+                raise CddlParsingError(
+                    f"Tag {tag} in {self.get_base_name()} is too large for generated code: "
+                    "zcbor only supports tags up to 4294967295 (UINT32_MAX)."
+                )
+        if self.type in ("INT", "NINT") and self.value is not None and self.value < INT64_MIN:
+            raise CddlParsingError(
+                f"Integer {self.value} in {self.get_base_name()} is too small for generated code: "
+                "zcbor only supports integers down to -9223372036854775808 (INT64_MIN)."
+            )
+        if self.type == "INT":
+            # The value is from .eq. A .default value has type UINT, but is stored in a signed int.
+            for val in (self.value, self.default.value if self.default is not None else None):
+                if val is not None and val > INT64_MAX:
+                    raise CddlParsingError(
+                        f"Integer {val} in {self.get_base_name()} is too large for generated code: "
+                        "zcbor only supports int values up to 9223372036854775807 (INT64_MAX)."
+                    )
+        if self.type in ("INT", "UINT", "NINT") and self.value is None:
+            self.check_int_range()
+        if self.default is not None:
+            self.default.check_code_limits()
+
+    def check_int_range(self):
+        """Check that the value bounds of this integer allow at least one value of its C type.
+
+        A range without any CBOR value is allowed: it matches nothing, see value_range_is_empty().
+        """
+        if self.value_range_is_empty():
+            return
+        c_min, c_max = self.int_bounds(self.c_int_range())
+        if c_min > c_max:
+            bounds_str = " and ".join(f"{op} {val}" for op, val in filter(None, self.value_bounds()))
+            c_type = f"{'u' if self.type == 'UINT' else ''}int{self.bit_size()}_t"
+            raise CddlParsingError(
+                f"Integer range in {self.get_base_name()} can't be represented in generated code: "
+                f"no {c_type} value is {bounds_str}."
+            )
 
     def post_process(self):
         self.set_id_prefix()
@@ -4516,6 +4562,7 @@ class CodeGenerator(CddlXcoder):
         """Recursively return a list of the bodies of the encoder/decoder functions for
         this element and its children + key + cbor.
         """
+        self.check_code_limits()
         if self.type in ["LIST", "MAP", "GROUP", "UNION"]:
             for child in self.value:
                 for xcoder in child.xcoders():
