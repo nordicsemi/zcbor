@@ -17,6 +17,9 @@
 * A known value (literal or `.eq`) that doesn't satisfy its `.size` or value bounds is now an error, e.g. `tstr .size (2..3) .eq "a"`, which 0.9.1 accepted.
   Remove or correct the conflicting control operator.
 
+* Integers above 0xffffffffffffffff (UINT64_MAX) or below -0x10000000000000000 are now errors, since CBOR can't encode them.
+  0.9.x accepted some of them, e.g. `uint .le 0x10000000000000000`.
+
 * Python validation (`DataTranslator`, `zcbor validate` and `zcbor convert`) now counts `tstr .size` in UTF-8 bytes, like the generated C code, so e.g. `"æ"` no longer passes `tstr .size 1`.
 
 * `.size` with a range is no longer accepted for integers (e.g. `uint .size (1..2)`); RFC 8610 doesn't define it.
@@ -55,6 +58,14 @@
     To retrieve fragments when decoding a CBOR-encoded bstr, use `zcbor_str_fragment_decode()`
 
 * Code generation:
+
+  * Tags above 0xffffffff (UINT32_MAX), integers below -0x8000000000000000 (INT64_MIN), and `int` values above 0x7fffffffffffffff (INT64_MAX) are now errors when generating code.
+    A range bound beyond these limits is an error only if the range has no values within them, e.g. `int .ge 0x8000000000000000`.
+    Integer ranges with no possible value at all (e.g. `uint .lt 0` or `int .ge 10 .le 5`) instead get a warning and match nothing.
+    0.9.x generated code that truncated such values or checked them wrongly.
+    For `int` values between INT64_MAX and UINT64_MAX, use `uint` instead (e.g. `uint .ge 0x8000000000000000`).
+    Generated code can't handle the other values, so remove them from the CDDL.
+    Note that code generation checks only the types it generates code for.
 
   * Some union choice enum values can change, because of a bug fix:
 

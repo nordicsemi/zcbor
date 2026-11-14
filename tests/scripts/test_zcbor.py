@@ -3319,12 +3319,19 @@ class TestCodeGeneration(TestCase):
         self.assertEqual(res.value, "bar")
 
 
+def render_code(cddl_string, mode="decode", entry_type_names=["test"], **kwargs):
+    """Generate code for the entry types. Some errors are only found when generating code."""
+    cddl_res = zcbor.CodeGenerator.from_cddl(
+        cddl_string=cddl_string, mode=mode, entry_type_names=entry_type_names, **kwargs
+    )
+    return zcbor.CodeRenderer(
+        entry_types={mode: [cddl_res.my_types[name] for name in entry_type_names]}, modes=[mode]
+    )
+
+
 class TestDuplicateFuncName(PopenTest, TempdTest):
     def render(self, cddl_string):
-        cddl_res = zcbor.CodeGenerator.from_cddl(
-            cddl_string=cddl_string, mode="decode", entry_type_names=["test"]
-        )
-        return zcbor.CodeRenderer(entry_types={"decode": [cddl_res.my_types["test"]]}, modes=["decode"])
+        return render_code(cddl_string)
 
     def get_error(self, cddl_string):
         with self.assertRaises(zcbor.CddlParsingError) as cm:
@@ -3964,6 +3971,328 @@ class TestRangeBoundDefinedLater(PopenTest, TempdTest):
         p_cddl.write_text("T = [1..B]\nB = 1..T", encoding="utf-8")
         stdout, _ = self.popen_test(args, b"[5]", exp_retcode=1)
         self.assertIn(b"Circular reference: the value of T depends on itself.", stdout)
+
+
+PARSER_CLASSES = (
+    (zcbor.CddlParser, {}),
+    (zcbor.DataTranslator, {}),
+    (zcbor.CodeGenerator, {"mode": "decode", "entry_type_names": ["test"]}),
+    (zcbor.CodeGenerator, {"mode": "encode", "entry_type_names": ["test"]}),
+)
+
+
+class TestLargeTags(PopenTest, TempdTest):
+    """Generated code supports tags up to UINT32_MAX, CBOR (and DataTranslator) up to 2^64-1."""
+
+    def code_generator(self, cddl_string, mode, **kwargs):
+        return zcbor.CodeGenerator.from_cddl(
+            cddl_string=cddl_string, mode=mode, entry_type_names=["test"], **kwargs
+        )
+
+    def test_max_tag(self):
+        for mode, func in (("decode", "zcbor_tag_expect"), ("encode", "zcbor_tag_put")):
+            with self.subTest(mode=mode):
+                test = self.code_generator("test = #6.4294967295(uint)", mode).my_types["test"]
+                code = test.full_xcode(res_var=test.full_result_var())
+                self.assertIn(f"{func}(state, 4294967295)", code)
+
+    def test_too_large_tag(self):
+        for tag in (2**32, 2**64 - 1):
+            t = f"#6.{tag}"
+            for cddl_string, kwargs in (
+                (f"test = {t}(uint)", {}),
+                (f"test = {{foo => uint}}\nfoo = {t}(uint)", {}),
+                (f"test = {{foo => uint}}\nfoo = {t}(uint)", {"unordered_maps": True}),
+                (f"test = {{1 => {t}(uint)}}", {"unordered_maps": True}),
+                (f"test = [{t}(uint) // tstr]", {}),
+                (f"test = [* {t}(uint)]", {}),
+                (f"test = #6.1({t}(uint))", {}),
+                (f"test = bstr .cbor {t}(uint)", {}),
+                (f"test = [foo]\nfoo = {t}(uint)", {}),
+            ):
+                for mode in ("decode", "encode"):
+                    with self.subTest(cddl=cddl_string, kwargs=kwargs, mode=mode):
+                        with self.assertRaisesRegex(
+                            zcbor.CddlParsingError,
+                            rf"^Tag {tag} in \w+ is too large for generated code: zcbor only "
+                            r"supports tags up to 4294967295 \(UINT32_MAX\)\.$",
+                        ):
+                            render_code(cddl_string, mode, **kwargs)
+
+    def test_too_large_tag_cli(self):
+        cddl_path = self.tempd / "test.cddl"
+        for tag in (2**32, 2**64 - 1):
+            with self.subTest(tag=tag):
+                cddl_path.write_text(f"test = [#6.{tag}(uint)]", encoding="utf-8")
+                stdout, stderr = self.popen_test(
+                    ["zcbor", "code", "-c", cddl_path, "-d", "-e", "-t", "test"]
+                    + ["--output-cmake", self.tempd / "x.cmake"],
+                    exp_retcode=1,
+                )
+                self.assertIn(
+                    f"CDDL parsing error:\nTag {tag} in t{tag}uint is too large for generated "
+                    "code: zcbor only supports tags up to 4294967295 (UINT32_MAX).\n",
+                    stdout.decode("utf-8").replace("\r\n", "\n"),
+                )
+                self.assertNotIn("Traceback", stderr.decode("utf-8"))
+
+    def test_invalid_tag(self):
+        for cddl_class, kwargs in PARSER_CLASSES:
+            with self.subTest(cddl_class=cddl_class.__name__):
+                with self.assertRaisesRegex(
+                    zcbor.CddlParsingError,
+                    r"^Tag 18446744073709551616 is outside the range of CBOR integers "
+                    r"\(-2\^64 to 2\^64-1\)\.$",
+                ):
+                    cddl_class.from_cddl(cddl_string="test = #6.18446744073709551616(uint)", **kwargs)
+
+    def test_data_translator_max_tag(self):
+        test = zcbor.DataTranslator.from_cddl(
+            cddl_string="test = #6.18446744073709551615(uint)", default_max_qty=16
+        ).my_types["test"]
+        self.assertTrue(test.validate_obj(cbor2.CBORTag(2**64 - 1, 3)))
+        self.assertTrue(test.validate_str(cbor2.dumps(cbor2.CBORTag(2**64 - 1, 3))))
+        with self.assertRaises(zcbor.CddlValidationError):
+            test.validate_obj(cbor2.CBORTag(2**64 - 2, 3))
+
+
+class TestIntegerLimits(PopenTest, TempdTest):
+    """CBOR integers are -2^64 to 2^64-1. Generated code supports integers down to INT64_MIN, and
+    int (not uint) values up to INT64_MAX."""
+
+    @staticmethod
+    def int_cddls(val):
+        """CDDL strings where val is an integer value (not a bound)."""
+        return (
+            f"test = {val}",
+            f"test = [{val}]",
+            f"test = int .eq {val}",
+            f"test = [? a: int .default {val}]",
+            f"test = {{{val} => uint}}",
+            f"test = [{val} // tstr]",
+            f"test = {val}..{val}",
+        )
+
+    def test_data_translator_cbor_limits(self):
+        test = zcbor.DataTranslator.from_cddl(
+            cddl_string="test = [-0x10000000000000000, 0xffffffffffffffff, int .eq -0x10000000000000000,"
+            + " int .ge -0x10000000000000000, ? int .default -0x10000000000000000]",
+            default_max_qty=16,
+        ).my_types["test"]
+        obj = [-(2**64), 2**64 - 1, -(2**64), -(2**64)]
+        self.assertTrue(test.validate_obj(obj))
+        self.assertTrue(test.validate_str(cbor2.dumps(obj)))
+        for inv in ([-(2**64) + 1] + obj[1:], obj[:1] + [2**64 - 2] + obj[2:]):
+            with self.assertRaises(zcbor.CddlValidationError):
+                test.validate_obj(inv)
+
+    def test_too_small_for_code(self):
+        for val in (-(2**63) - 1, -(2**64)):
+            for cddl_string in self.int_cddls(val):
+                for _, kwargs in PARSER_CLASSES[2:]:
+                    with self.subTest(cddl=cddl_string, **kwargs):
+                        with self.assertRaisesRegex(
+                            zcbor.CddlParsingError,
+                            rf"^Integer {val} in \w+ is too small for generated code: zcbor only "
+                            r"supports integers down to -9223372036854775808 \(INT64_MIN\)\.$",
+                        ):
+                            render_code(cddl_string, **kwargs)
+
+    def test_too_large_for_code(self):
+        for val in (2**63, 2**64 - 1):
+            for cddl_string in (
+                f"test = int .eq {val}",
+                f"test = [int .eq {val}]",
+                f"test = [? a: int .default {val}]",
+                f"test = {{int .eq {val} => uint}}",
+                f"test = [int .eq {val} // tstr]",
+            ):
+                for cddl_class, kwargs in PARSER_CLASSES:
+                    with self.subTest(cddl=cddl_string, cddl_class=cddl_class.__name__, **kwargs):
+                        if cddl_class is not zcbor.CodeGenerator:
+                            cddl_class.from_cddl(cddl_string=cddl_string, **kwargs)  # No error
+                            continue
+                        with self.assertRaisesRegex(
+                            zcbor.CddlParsingError,
+                            rf"^Integer {val} in \w+ is too large for generated code: zcbor only "
+                            r"supports int values up to 9223372036854775807 \(INT64_MAX\)\.$",
+                        ):
+                            render_code(cddl_string, **kwargs)
+
+    def test_code_limits(self):
+        """Integers that fit generated code, with valid C literals."""
+        for cddl_string, exp in (
+            ("test = -0x8000000000000000", "INT64_MIN"),
+            ("test = int .eq -0x8000000000000000", "INT64_MIN"),
+            ("test = int .eq 0x7fffffffffffffff", "INT64_MAX"),
+            ("test = {int .eq 0x7fffffffffffffff => uint}", "INT64_MAX"),
+            ("test = 0xffffffffffffffff", "UINT64_MAX"),
+            ("test = uint .eq 0xffffffffffffffff", "UINT64_MAX"),
+            ("test = 0xfffffffffffffffe", "18446744073709551614ULL"),
+            ("test = 0x8000000000000000", "9223372036854775808ULL"),
+            ("test = {0x8000000000000000 => uint}", "9223372036854775808ULL"),
+            ("test = int .ge -0x10000000000000000", None),  # Bounds are not restricted.
+            ("test = nint .gt -0x10000000000000000", None),
+        ):
+            for _, kwargs in PARSER_CLASSES[2:]:
+                with self.subTest(cddl=cddl_string, **kwargs):
+                    test = zcbor.CodeGenerator.from_cddl(cddl_string=cddl_string, **kwargs)
+                    test = test.my_types["test"]
+                    code = test.full_xcode(res_var=test.full_result_var())
+                    if exp is not None:
+                        self.assertIn(f"(state, ({exp}))", code)
+                    self.assertNotIn("0000000000ULL", code)
+
+    @staticmethod
+    def range_cddls(cddl):
+        """CDDL strings where cddl is an integer range."""
+        return (
+            f"test = {cddl}",
+            f"test = [{cddl}]",
+            f"test = [? a: {cddl}]",
+            f"test = {{{cddl} => uint}}",
+            f"test = [{cddl} // tstr]",
+        )
+
+    # Ranges that match CBOR values, but no values of the C type.
+    # (range, a matching CBOR value, C type, bounds in the error message)
+    ranges_outside_code = (
+        ("int .ge 0x8000000000000000", 2**63, "int64_t", ">= 9223372036854775808"),
+        ("int .gt 0x7fffffffffffffff", 2**64 - 1, "int64_t", "> 9223372036854775807"),
+        ("int .le -0x8000000000000001", -(2**63) - 1, "int64_t", "<= -9223372036854775809"),
+        ("nint .lt -0x8000000000000000", -(2**64), "int64_t", "< -9223372036854775808"),
+        (
+            "-0x10000000000000000..-0x8000000000000001",
+            -(2**64),
+            "int64_t",
+            ">= -18446744073709551616 and <= -9223372036854775809",
+        ),
+        (
+            "int .gt 0x7fffffffffffffff .lt 0xffffffffffffffff",
+            2**63,
+            "int64_t",
+            "> 9223372036854775807 and < 18446744073709551615",
+        ),
+    )
+
+    # Ranges that match no CBOR values, so no values of the C type either.
+    empty_ranges = (
+        "uint .lt 0",
+        "uint .gt 0xffffffffffffffff",
+        "uint .size 1 .gt 255",
+        "nint .gt -1",
+        "int .ge 10 .le 5",
+        "int .gt 4 .lt 5",
+        "int .ge 0x8000000000000000 .lt 0x8000000000000000",
+    )
+
+    def test_range_outside_code(self):
+        for cddl, _, c_type, bounds in self.ranges_outside_code:
+            for cddl_string in self.range_cddls(cddl):
+                for _, kwargs in PARSER_CLASSES[2:]:
+                    with self.subTest(cddl=cddl_string, **kwargs):
+                        with self.assertRaisesRegex(
+                            zcbor.CddlParsingError,
+                            rf"^Integer range in \w+ can't be represented in generated code: "
+                            rf"no {c_type} value is {escape(bounds)}\.$",
+                        ):
+                            render_code(cddl_string, **kwargs)
+
+    def test_empty_range(self):
+        """An empty range is no error, but a warning, and matches nothing."""
+        for cddl in self.empty_ranges:
+            for cddl_string in self.range_cddls(cddl):
+                for _, kwargs in PARSER_CLASSES[2:]:
+                    with self.subTest(cddl=cddl_string, **kwargs):
+                        with self.assertWarnsRegex(
+                            zcbor.CddlWarning, r"can't match any value \(the range is empty\)\.$"
+                        ):
+                            render_code(cddl_string, **kwargs)
+
+    def test_data_translator_ranges_outside_code(self):
+        """DataTranslator supports all CBOR integers."""
+        for cddl, val, _, _ in self.ranges_outside_code:
+            with self.subTest(cddl=cddl):
+                test = zcbor.DataTranslator.from_cddl(
+                    cddl_string=f"test = [{cddl}]", default_max_qty=16
+                ).my_types["test"]
+                self.assertTrue(test.validate_obj([val]))
+                self.assertTrue(test.validate_str(cbor2.dumps([val])))
+                with self.assertRaises(zcbor.CddlValidationError):
+                    test.validate_obj([0 if val > 0 else -1])
+
+    def test_range_partly_outside_code(self):
+        """Bounds outside the C type are not checked, since the checks would always pass."""
+        for cddl, exp_checks in (
+            ("int .ge -0x10000000000000000", []),
+            ("int .le 0xffffffffffffffff", []),
+            ("int .ge -0x8000000000000001 .le 5", ["x <= 5LL"]),
+            ("-0x10000000000000000..-5", ["x <= -5LL"]),
+            ("-5..0xffffffffffffffff", ["x >= -5LL"]),
+            ("nint .gt -0x10000000000000000", ["x <= -1LL"]),
+        ):
+            for _, kwargs in PARSER_CLASSES[2:]:
+                with self.subTest(cddl=cddl, **kwargs):
+                    test = zcbor.CodeGenerator.from_cddl(cddl_string=f"test = {cddl}", **kwargs)
+                    checks = "".join(test.my_types["test"].range_checks("x"))
+                    for check in exp_checks:
+                        self.assertIn(f"({check})", checks)
+                    self.assertEqual(len(exp_checks), checks.count("(x "))
+
+    def test_cli(self):
+        cddl_path = self.tempd / "test.cddl"
+        for elem, exp_err in (
+            (
+                -(2**63) - 1,
+                f"Integer {-(2**63) - 1} in nint{2**63 + 1} is too small for generated code: "
+                "zcbor only supports integers down to -9223372036854775808 (INT64_MIN).",
+            ),
+            (
+                f"int .eq {2**63}",
+                f"Integer {2**63} in int is too large for generated code: "
+                "zcbor only supports int values up to 9223372036854775807 (INT64_MAX).",
+            ),
+            (
+                f"int .ge {2**63}",
+                "Integer range in int can't be represented in generated code: "
+                f"no int64_t value is >= {2**63}.",
+            ),
+        ):
+            with self.subTest(elem=elem):
+                cddl_path.write_text(f"test = [{elem}]", encoding="utf-8")
+                stdout, stderr = self.popen_test(
+                    ["zcbor", "code", "-c", cddl_path, "-d", "-e", "-t", "test"]
+                    + ["--output-cmake", self.tempd / "x.cmake"],
+                    exp_retcode=1,
+                )
+                self.assertIn(
+                    f"CDDL parsing error:\n{exp_err}\n",
+                    stdout.decode("utf-8").replace("\r\n", "\n"),
+                )
+                self.assertNotIn("Traceback", stderr.decode("utf-8"))
+
+    def test_unused_types(self):
+        """Types that code isn't generated for don't need to fit generated code."""
+        cddl_path = self.tempd / "test.cddl"
+        for foo in (
+            f"#6.{2**32}(uint)",
+            -(2**63) - 1,
+            f"int .eq {2**63}",
+            f"int .ge {2**63}",
+        ):
+            cddl_string = f"test = [uint]\nfoo = {foo}\nbar = [foo]"
+            for mode in ("decode", "encode"):
+                with self.subTest(foo=foo, mode=mode):
+                    render_code(cddl_string, mode)
+                    for entry_type_names in (["bar"], ["test", "bar"]):
+                        with self.assertRaises(zcbor.CddlParsingError):
+                            render_code(cddl_string, mode, entry_type_names)
+            with self.subTest(foo=foo, cli=True):
+                cddl_path.write_text(cddl_string, encoding="utf-8")
+                self.popen_test(
+                    ["zcbor", "code", "-c", cddl_path, "-d", "-e", "-t", "test"]
+                    + ["--output-cmake", self.tempd / "x.cmake"]
+                )
 
 
 class TestTagValidation(PopenTest):
