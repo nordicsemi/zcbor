@@ -3024,6 +3024,150 @@ class TestCodeGeneration(TestCase):
         res = self.do_test_code_generation(cddl_string)
         self.assertFalse(res.my_types["test"].safe_failable())
 
+    def test_range_checks_omitted_at_type_limits(self):
+        """Range checks that always pass for the C type give -Wtype-limits warnings."""
+        cddl_string = (
+            "test = [u8: uint .size 1, u16: uint .le 65535, u8_min: 1..255, i8: -128..127,"
+            + " i8_max: -128..100, u16_lt: uint .lt 257, i64: int .ge -0x8000]"
+        )
+        test = self.do_test_code_generation(cddl_string).my_types["test"]
+        code = test.xcode(res_var=test.full_result_var())
+        for check in ["<= UINT8_MAX)", "<= UINT16_MAX)", "<= INT8_MAX)", ">= INT8_MIN)"]:
+            self.assertNotIn(check, code)
+        for check in ["u8_min >= 1)", "i8_max <= 100)", "u16_lt < 257)", "i64 >= INT16_MIN)"]:
+            self.assertIn(check, code)
+
+    def test_range_checks_omitted_at_type_limits_with_defines(self):
+        """Omitted checks get no #defines either, since editing them would do nothing."""
+        cddl_string = (
+            "test = [u8: uint .size 1, u0: uint .ge 0, i8: -128..127, g: uint .gt 0,"
+            + " s: uint .le 200]"
+        )
+        test = self.do_test_code_generation(cddl_string, add_defines=True).my_types["test"]
+        code = test.xcode(res_var=test.full_result_var())
+        defines = [name for name, _ in test.val_defines_recursive()]
+        for name in ["TEST_U8_MAX_VAL", "TEST_U0_MIN_VAL", "TEST_I8_MIN_VAL", "TEST_I8_MAX_VAL"]:
+            self.assertNotIn(name, code)
+            self.assertNotIn(name, defines)
+        for name in ["TEST_G_MIN_VAL", "TEST_S_MAX_VAL"]:
+            self.assertIn(name, code)
+            self.assertIn(name, defines)
+
+    def test_omitted_range_checks_cant_fail(self):
+        """Without range checks, an element can't fail after decoding, so it needs no backup."""
+        for cddl, exp_safe in [("uint .size 1", True), ("-128..127", True), ("uint .le 200", False)]:
+            with self.subTest(cddl=cddl):
+                test = self.do_test_code_generation(f"test = [? a: {cddl}]").my_types["test"]
+                code = test.full_xcode(res_var=test.full_result_var())
+                self.assertEqual(exp_safe, test.value[0].safe_failable())
+                self.assertEqual(not exp_safe, "_w_backup" in code)
+
+    def test_exclusive_bounds_bit_size(self):
+        """The C type is the smallest that fits the values allowed by exclusive bounds."""
+        for cddl, exp_bit_size, exp_checks in [
+            ("uint .gt 0xffffffff", 64, 1),
+            ("int .gt 0x7fffffff", 64, 1),
+            ("int .lt -0x80000000", 64, 1),
+            ("uint .gt 0xfffe", 32, 1),
+            ("uint .lt 0x100", 8, 0),
+            ("uint .lt 0x101", 16, 1),
+            ("int .gt -129 .le 127", 8, 0),
+            ("int .gt -130 .le 127", 16, 2),
+            ("int .gt -1 .lt 128", 8, 1),
+            ("int .ge 0 .le 100", 8, 2),
+        ]:
+            with self.subTest(cddl=cddl):
+                test = self.do_test_code_generation(f"test = {cddl}").my_types["test"]
+                self.assertEqual(exp_bit_size, test.bit_size())
+                self.assertEqual(exp_checks, "".join(test.range_checks("x")).count("(x "))
+
+    def test_range_checks_at_type_limits_exclusive(self):
+        """Exclusive bounds at the type limits must be checked, inclusive ones must not."""
+        for cddl, exp_check in [
+            ("uint .gt 0", "x > 0"),
+            ("uint .le 0", "x <= 0"),
+            ("uint .lt 1", "x < 1"),
+            ("uint .ge 0", None),
+            ("uint .lt 255", "x < UINT8_MAX"),
+            ("uint .lt 254", "x < 254"),
+            ("uint .lt 0xffffffffffffffff", "x < UINT64_MAX"),
+            ("uint .ge 0xffffffffffffffff", "x >= UINT64_MAX"),
+            ("uint .le 0xffffffffffffffff", None),
+            ("uint .gt 0x8000000000000000", "x > 9223372036854775808ULL"),
+            ("int .gt -0x8000000000000000", "x > INT64_MIN"),
+            ("int .lt 0x7fffffffffffffff", "x < INT64_MAX"),
+            ("int .ge -0x8000000000000000", None),
+            ("int .le 0x7fffffffffffffff", None),
+            ("int .gt -0x80000000", "x > INT32_MIN"),
+            ("-0x80...0x7f", "x < INT8_MAX"),
+            ("nint .gt -0x8000000000000000", "x > INT64_MIN"),
+            ("float .ge -0x8000000000000000", "x >= -9223372036854775808.0"),
+            ("float .le 0x7fffffffffffffff", "x <= 9223372036854775807.0"),
+        ]:
+            with self.subTest(cddl=cddl):
+                test = self.do_test_code_generation(f"test = {cddl}").my_types["test"]
+                checks = "".join(test.range_checks("x"))
+                if exp_check is None:
+                    self.assertEqual("", checks)
+                else:
+                    self.assertIn(f"({exp_check})", checks)
+
+    def test_literals_above_int64_max(self):
+        """Decimal literals above INT64_MAX are only valid C with an unsigned suffix."""
+        for cddl, exp_lit in [
+            ("uint .eq 0x8000000000000000", "9223372036854775808ULL"),
+            ("0xfffffffffffffffe", "18446744073709551614ULL"),
+            ("uint .gt 0x8000000000000000", "9223372036854775808ULL"),
+            ("uint .le 0xfffffffffffffffe", "18446744073709551614ULL"),
+            ("float .le 0x8000000000000000", "9223372036854775808.0"),
+            ("float .le 9223372036854775808.0", "9.223372036854776e+18"),
+        ]:
+            for add_defines in (False, True):
+                with self.subTest(cddl=cddl, add_defines=add_defines):
+                    test = self.do_test_code_generation(
+                        f"test = {cddl}", add_defines=add_defines
+                    ).my_types["test"]
+                    code = test.full_xcode(res_var=test.full_result_var())
+                    defines = "".join(str(d[1]) for d in test.val_defines())
+                    self.assertIn(exp_lit, defines if add_defines else code)
+                    self.assertNotIn(exp_lit + "ULL", defines + code)
+
+    def test_literal_suffixes(self):
+        """Bounds and values get the literal suffixes of their C type, e.g. ULL for uint64_t. Float
+        bounds are double literals, also for float32, so they have the same values as in zcbor
+        validate."""
+        for cddl, exp_check in [
+            ("float32 .le 3.5", "<= 3.5"),
+            ("float32 .le 5", "<= 5.0"),
+            ("float32 .lt 16777217", "< 16777217.0"),  # Not 16777216.0f, as an int converted to float.
+            ("float32 .le 2147483647.0", "<= 2147483647.0"),  # Not INT32_MAX.
+            ("float32 .ge -0x80000000", ">= -2147483648.0"),
+            ("float64 .le 3.5", "<= 3.5"),
+            ("int .ge -0x10000000000000", ">= -4503599627370496LL"),
+            ("uint .le 0x100000000", "<= 4294967296ULL"),
+            ("float .ge -0x8000000000000800", ">= -9223372036854777856.0"),
+            ("float32 .le 0x8000000000000000", "<= 9223372036854775808.0"),
+        ]:
+            for add_defines in (False, True):
+                with self.subTest(cddl=cddl, add_defines=add_defines):
+                    test = self.do_test_code_generation(
+                        f"test = {cddl}", add_defines=add_defines
+                    ).my_types["test"]
+                    op, exp_lit = exp_check.split()
+                    if add_defines:
+                        name = "TEST_MIN_VAL" if ">" in op else "TEST_MAX_VAL"
+                        self.assertIn((name, exp_lit), test.val_defines())
+                    else:
+                        self.assertIn(f"(x {exp_check})", "".join(test.range_checks("x")))
+        # Values in float types aren't integer macros either.
+        test = self.do_test_code_generation("test = float32 .eq 255.0").my_types["test"]
+        self.assertIn("255.0f", test.full_xcode(res_var=test.full_result_var()))
+        self.assertNotIn("UINT8_MAX", test.full_xcode(res_var=test.full_result_var()))
+        # Only numbers get suffixes.
+        test = self.do_test_code_generation('test = "18446744073709551616"').my_types["test"]
+        self.assertIn('"18446744073709551616"', test.full_xcode(res_var=test.full_result_var()))
+        self.assertNotIn("ULL", test.full_xcode(res_var=test.full_result_var()))
+
     def test_transparent_list_decodes_into_result_directly(self):
         """Transparent LIST wrappers should decode into (*result), not a named field."""
         test = self.do_test_code_generation("test = [val: int]").my_types["test"]
@@ -3136,7 +3280,8 @@ class TestCodeGeneration(TestCase):
             "(bool / #6.1(uint))": False,
             "UintBool": True,
             "#6.1(uint)": False,
-            "uint .size 1": False,
+            "uint .size 1": True,  # No range check, see test_omitted_range_checks_cant_fail.
+            "uint .le 200": False,
             "[uint]": False,
             "(tstr // (uint, bool))": False,  # The group can fail after the uint.
         }

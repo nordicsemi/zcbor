@@ -2124,6 +2124,118 @@ ZTEST(cbor_encode_test3, test_invalid_identifiers)
 }
 
 
+ZTEST(cbor_encode_test3, test_type_limits)
+{
+	uint8_t exp_type_limits_payload1[] = {LIST(7),
+		0x18, 0xFF, 0x19, 0xFF, 0xFF, 0x18, 0xFF, 0x18, 0x7F, 0x38, 0x7F, 0x20,
+		MAP(1), 0x18, 0xFF, 0x38, 0x7F, END
+		END
+	};
+	struct TypeLimits input = {
+		.tl_uint8 = UINT8_MAX,
+		.tl_uint16 = UINT16_MAX,
+		.tl_uint8_min = UINT8_MAX,
+		.tl_int8 = INT8_MAX,
+		.tl_int8_max = INT8_MIN,
+		.tl_nint8 = -1,
+		.uintint_key = UINT8_MAX,
+		.uintint = INT8_MIN,
+	};
+	uint8_t output[25];
+	size_t out_len;
+
+	zassert_equal(ZCBOR_SUCCESS, cbor_encode_TypeLimits(output, sizeof(output),
+			&input, &out_len));
+	zassert_equal(sizeof(exp_type_limits_payload1), out_len);
+	zassert_mem_equal(exp_type_limits_payload1, output, out_len);
+
+	input.tl_uint8_min = 0;
+	zassert_equal(ZCBOR_ERR_WRONG_RANGE, cbor_encode_TypeLimits(output, sizeof(output),
+			&input, &out_len));
+	input.tl_uint8_min = 1;
+	input.tl_int8_max = 101;
+	zassert_equal(ZCBOR_ERR_WRONG_RANGE, cbor_encode_TypeLimits(output, sizeof(output),
+			&input, &out_len));
+	input.tl_int8_max = 100;
+	input.tl_nint8 = 0;
+	zassert_equal(ZCBOR_ERR_WRONG_RANGE, cbor_encode_TypeLimits(output, sizeof(output),
+			&input, &out_len));
+}
+
+
+ZTEST(cbor_encode_test3, test_type_limit_bounds)
+{
+	uint8_t exp_type_limit_bounds_payload1[] = {LIST2(3),
+		0x01, 0x00, 0x00, 0x00, 0x18, 0xFE, 0x19, 0xFF, 0xFE, 0x1A, 0xFF, 0xFF, 0xFF, 0xFE,
+		0x1B, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE,
+		0x1B, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+		0x1B, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+		0x18, 0x7E, 0x19, 0x7F, 0xFE, 0x3A, 0x7F, 0xFF, 0xFF, 0xFE, 0x1A, 0x7F, 0xFF, 0xFF, 0xFE,
+		0x3B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE,
+		0x1B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE,
+		0x3B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+		0x1B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+		0x3B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE,
+		END
+	};
+	const struct TypeLimitBounds input = {
+		.tlb_uint_gt0 = 1,
+		.tlb_uint_le0 = 0,
+		.tlb_uint_lt1 = 0,
+		.tlb_uint_ge0 = 0,
+		.tlb_uint8_lt_max = UINT8_MAX - 1,
+		.tlb_uint16_lt_max = UINT16_MAX - 1,
+		.tlb_uint32_lt_max = UINT32_MAX - 1,
+		.tlb_uint64_lt_max = UINT64_MAX - 1,
+		.tlb_uint64_ge_max = UINT64_MAX,
+		.tlb_uint64_le_max = UINT64_MAX,
+		.tlb_int8_lt_max = INT8_MAX - 1,
+		.tlb_int16_lt_max = INT16_MAX - 1,
+		.tlb_int32_gt_min = INT32_MIN + 1,
+		.tlb_int32_lt_max = INT32_MAX - 1,
+		.tlb_int64_gt_min = INT64_MIN + 1,
+		.tlb_int64_lt_max = INT64_MAX - 1,
+		.tlb_int64_ge_min = INT64_MIN,
+		.tlb_int64_le_max = INT64_MAX,
+		.tlb_nint64_gt_min = INT64_MIN + 1,
+	};
+	struct TypeLimitBounds inv;
+	uint8_t output[110];
+	size_t out_len;
+
+	zassert_equal(ZCBOR_SUCCESS, cbor_encode_TypeLimitBounds(output, sizeof(output),
+			&input, &out_len));
+	zassert_equal(sizeof(exp_type_limit_bounds_payload1), out_len);
+	zassert_mem_equal(exp_type_limit_bounds_payload1, output, out_len);
+
+	/* Encode with the value of one member just outside its bound. */
+#define CHECK_TLB_INV(member, inv_val) \
+	do { \
+		inv = input; \
+		inv.member = (inv_val); \
+		zassert_equal(ZCBOR_ERR_WRONG_RANGE, cbor_encode_TypeLimitBounds(output, \
+				sizeof(output), &inv, &out_len), #member); \
+	} while (0)
+
+	CHECK_TLB_INV(tlb_uint_gt0, 0);
+	CHECK_TLB_INV(tlb_uint_le0, 1);
+	CHECK_TLB_INV(tlb_uint_lt1, 1);
+	CHECK_TLB_INV(tlb_uint8_lt_max, UINT8_MAX);
+	CHECK_TLB_INV(tlb_uint16_lt_max, UINT16_MAX);
+	CHECK_TLB_INV(tlb_uint32_lt_max, UINT32_MAX);
+	CHECK_TLB_INV(tlb_uint64_lt_max, UINT64_MAX);
+	CHECK_TLB_INV(tlb_uint64_ge_max, UINT64_MAX - 1);
+	CHECK_TLB_INV(tlb_int8_lt_max, INT8_MAX);
+	CHECK_TLB_INV(tlb_int16_lt_max, INT16_MAX);
+	CHECK_TLB_INV(tlb_int32_gt_min, INT32_MIN);
+	CHECK_TLB_INV(tlb_int32_lt_max, INT32_MAX);
+	CHECK_TLB_INV(tlb_int64_gt_min, INT64_MIN);
+	CHECK_TLB_INV(tlb_int64_lt_max, INT64_MAX);
+	CHECK_TLB_INV(tlb_nint64_gt_min, INT64_MIN);
+#undef CHECK_TLB_INV
+}
+
+
 /** Regression test for a bug where some decoding functions were not called
  *  because of the union_int optimization */
 ZTEST(cbor_encode_test3, test_map_union_prim_alias)
