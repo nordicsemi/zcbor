@@ -4239,5 +4239,38 @@ class OtherTests(TestCase):
         self.assertEqual("m", bar.value[0].key.value)
 
 
+class TestYamlCompatKeys(PopenTest, TempdTest):
+    def test_yaml_compat_keys(self):
+        """Test that map, nested list, and tagged keys survive a round trip through JSON/YAML with
+        --yaml-compatibility."""
+        cddl_path = Path(self.tempd, "any_map.cddl")
+        cddl_path.write_text("M = {* any => any}\nI = {* int => int}\n", encoding="utf-8")
+        args = ["zcbor", "convert", "-c", str(cddl_path), "-i", "-", "-o", "-", "--yaml-compatibility"]
+        for cbor_hex in (
+            b"a1a002",  # {{}: 2}
+            b"a1a1010202",  # {{1: 2}: 2}
+            b"a1a181010202",  # {{[1]: 2}: 2}
+            b"a181810102",  # {[[1]]: 2}
+            b"a1d903e8810102",  # {1000([1]): 2}
+        ):
+            for fmt in ("json", "yaml"):
+                with self.subTest(cbor_hex=cbor_hex, fmt=fmt):
+                    out, _ = self.popen_test(
+                        args + ["-t", "M", "--input-as", "cborhex", "--output-as", fmt], cbor_hex
+                    )
+                    out2, _ = self.popen_test(
+                        args + ["-t", "M", "--input-as", fmt, "--output-as", "cborhex"], out
+                    )
+                    self.assertEqual(cbor_hex, out2.strip())
+            with self.subTest(cbor_hex=cbor_hex, canonical=True):
+                out, _ = self.popen_test(
+                    args
+                    + ["-t", "M", "--input-as", "cborhex", "--output-as", "cborhex"]
+                    + ["--output-canonical"],
+                    cbor_hex,
+                )
+                self.assertEqual(cbor_hex, out.strip())
+
+
 if __name__ == "__main__":
     main()
