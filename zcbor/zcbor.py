@@ -88,6 +88,11 @@ UINT_MAX = {8: UINT8_MAX, 16: UINT16_MAX, 32: UINT32_MAX, 64: UINT64_MAX}
 INT_MIN = {8: INT8_MIN, 16: INT16_MIN, 32: INT32_MIN, 64: INT64_MIN}
 INT_MAX = {8: INT8_MAX, 16: INT16_MAX, 32: INT32_MAX, 64: INT64_MAX}
 
+# A value bound, e.g. Bound(">=", 0).
+Bound = namedtuple("Bound", ["op", "value"])
+# The lower and upper Bound, either of them None if there is none.
+Bounds = namedtuple("Bounds", ["lower", "upper"])
+
 
 # These classes allow YAML files to specify float16/float32 precision using
 # zcbor_float16 and zcbor_float32 tags, overriding cbor2's default float64.
@@ -1172,6 +1177,28 @@ class CddlParser:
         self.max_value = max_value
         self.max_value_inclusive = inclusive
 
+    def int_bounds(self, type_range=None):
+        """The lowest and highest values allowed by the integer value bounds, both inclusive.
+
+        With type_range (min, max), the values are also limited to that range. Without it, None
+        for an unbounded side."""
+        lowest = None if self.min_value is None else self.min_value + (not self.min_value_inclusive)
+        highest = None if self.max_value is None else self.max_value - (not self.max_value_inclusive)
+        if type_range is not None:
+            type_min, type_max = type_range
+            lowest = type_min if lowest is None else max(type_min, lowest)
+            highest = type_max if highest is None else min(type_max, highest)
+        return lowest, highest
+
+    def value_bounds(self):
+        """The min and max value bounds, e.g. Bounds(Bound(">=", 0), Bound("<", 10)) for 0...10."""
+        min_bound = max_bound = None
+        if self.min_value is not None:
+            min_bound = Bound(">=" if self.min_value_inclusive else ">", self.min_value)
+        if self.max_value is not None:
+            max_bound = Bound("<=" if self.max_value_inclusive else "<", self.max_value)
+        return Bounds(min_bound, max_bound)
+
     def extract_ineq_val(self, obj):
         """Extract an inequality constraint (<, <=, >, >=) from a parsed element.
 
@@ -1327,8 +1354,7 @@ class CddlParser:
             # Bound the integer by the range of its CBOR type, and make the bounds inclusive.
             cbor_min = 0 if self.type == "UINT" else -(2**64)
             cbor_max = -1 if self.type == "NINT" else UINT64_MAX
-            min_value = cbor_min if min_value is None else max(cbor_min, min_value + (not min_inc))
-            max_value = cbor_max if max_value is None else min(cbor_max, max_value - (not max_inc))
+            min_value, max_value = self.int_bounds((cbor_min, cbor_max))
             min_inc = max_inc = True
         if min_value is None or max_value is None:
             return False
@@ -3008,9 +3034,7 @@ class CodeGenerator(CddlXcoder):
             return False
         if self.value is not None:
             return False
-        if self.type in ["INT", "NINT", "UINT", "FLOAT"] and (
-            self.min_value is not None or self.max_value is not None
-        ):
+        if self.type in ["INT", "NINT", "UINT", "FLOAT"] and self.checked_bounds() != (None, None):
             return True
         if self.type == "UINT" and self.bits:
             return True
@@ -3273,11 +3297,11 @@ class CodeGenerator(CddlXcoder):
             if self.type in ["UINT", "NINT"] and self.value is not None:
                 candidates.append(32)
 
-            for v in [
-                self.value or 0,
-                self.max_value or default_max,
-                self.min_value or default_min,
-            ]:
+            # Inclusive bounds, so e.g. uint .gt 0xffffffff gets 64 bits, and uint .lt 256 gets 8.
+            lowest, highest = self.int_bounds()
+            lowest = default_min if lowest is None else lowest
+            highest = default_max if highest is None else highest
+            for v in [self.value or 0, highest, lowest]:
                 if self.type == "UINT":
                     if v > UINT32_MAX:
                         bit_size = 64
@@ -4078,33 +4102,38 @@ class CodeGenerator(CddlXcoder):
         fn = f"zcbor_tag_{'put' if (self.mode == 'encode') else 'expect'}"
         return [f"{fn}(state, {self.val_define_name_or_lit('TAG', i)})" for i in range(len(self.tags))]
 
-    def value_suffix(self, value_str):
-        """Appends ULL or LL if a value exceeding 32-bits is used"""
+    def value_suffix(self, value_str, float_suffix=True):
+        """Appends ULL or LL if a value exceeding 32-bits is used, or f for float literals.
+
+        float_suffix: Whether float literals of float (not double) types get the f suffix."""
         if self.type in ["INT", "NINT", "UINT"]:
-            if not is_int(value_str):
-                return ""
-            if self.bit_size() == 64:
+            if is_int(value_str) and self.bit_size() == 64:
                 return "ULL" if self.type == "UINT" else "LL"
         elif self.type == "FLOAT":
-            if not is_float(value_str):
-                return ""
-            if self.float_type() == "float":
-                return "f"
-
+            suffix = "f" if float_suffix and self.float_type() == "float" else ""
+            if is_int(value_str):  # E.g. float .le 5
+                # Make it floating point, since C converts an integer literal to the float type, and
+                # integer literals can't be below INT64_MIN.
+                return ".0" + suffix
+            if is_float(value_str):
+                return suffix
         return ""
 
-    def val_to_lit(self, value):
+    def val_to_lit(self, value, float_suffix=True):
         """Convert value to a C literal, with the appropriate suffix for numbers.
 
         For strings, value must be the resolved string, i.e. without escape sequences."""
         if self.type in ["TSTR", "BSTR"]:
             return c_str_literal(value)
-        value_str = val_to_str(value)
-        return f"{value_str}{self.value_suffix(value_str)}"
+        # Not e.g. INT32_MAX in float types, since C converts it to the float type.
+        value_str = str(value) if self.type == "FLOAT" else val_to_str(value)
+        return f"{value_str}{self.value_suffix(value_str, float_suffix)}"
 
     defines = {
-        "MIN_VAL": lambda m_self: m_self.min_value,
-        "MAX_VAL": lambda m_self: m_self.max_value,
+        # Float bounds are double literals (no f suffix), so the C checks compare with the same
+        # values as zcbor's Python validation.
+        "MIN_VAL": lambda m_self: m_self.val_to_lit(m_self.checked_bounds().lower.value, False),
+        "MAX_VAL": lambda m_self: m_self.val_to_lit(m_self.checked_bounds().upper.value, False),
         "DEFAULT_VAL": lambda m_self: m_self.val_to_lit(m_self.default.resolved_value),
         "VAL": lambda m_self: m_self.val_to_lit(m_self.resolved_value),
         "MSK": lambda m_self: " | ".join(
@@ -4162,9 +4191,10 @@ class CodeGenerator(CddlXcoder):
             if self.value is not None:
                 _define("VAL")
             else:
-                if self.min_value is not None:
+                min_check, max_check = self.checked_bounds()
+                if min_check is not None:
                     _define("MIN_VAL")
-                if self.max_value is not None:
+                if max_check is not None:
                     _define("MAX_VAL")
             if self.bits:
                 _define("MSK")
@@ -4212,6 +4242,29 @@ class CodeGenerator(CddlXcoder):
         defines.extend(self.val_defines())
         return defines
 
+    def c_int_range(self):
+        """The (min, max) values of the C integer type of this element."""
+        bit_size = self.bit_size()
+        if self.type == "UINT":
+            return 0, UINT_MAX[bit_size]
+        return INT_MIN[bit_size], INT_MAX[bit_size]
+
+    def checked_bounds(self):
+        """The checks of the min and max value bounds in C, as Bounds (see value_bounds()).
+
+        None for a bound that needs no check: checks that always pass because of the range of the
+        integer type in C are left out.
+        """
+        min_check, max_check = self.value_bounds()
+        if self.type in ["INT", "UINT", "NINT"]:
+            type_min, type_max = self.c_int_range()
+            lowest, highest = self.int_bounds()
+            if lowest is not None and lowest <= type_min:
+                min_check = None
+            if highest is not None and highest >= type_max:
+                max_check = None
+        return Bounds(min_check, max_check)
+
     def range_checks(self, access):
         """Return the code needed to check the size/value bounds of this element."""
         if self.type != "OTHER" and self.value is not None:
@@ -4221,20 +4274,17 @@ class CodeGenerator(CddlXcoder):
 
         range_checks = []
 
-        # Remove unneeded checks when the bounds are (U)INT64_(MIN|MAX)
-        exc_vals = [UINT64_MAX, 0] if self.type == "UINT" else [INT64_MAX, INT64_MIN]
-        min_val = self.min_value if self.min_value not in exc_vals else None
-        max_val = self.max_value if self.max_value not in exc_vals else None
+        min_check, max_check = self.checked_bounds()
 
         if self.type in ["INT", "UINT", "NINT", "FLOAT", "BOOL"]:
             if self.value is not None:
                 range_checks.append(f"({access} == {self.val_define_name_or_lit('VAL')})")
             else:
-                if min_val is not None:
-                    op = ">=" if self.min_value_inclusive else ">"
+                if min_check is not None:
+                    op = min_check.op
                     range_checks.append(f"({access} {op} {self.val_define_name_or_lit('MIN_VAL')})")
-                if max_val is not None:
-                    op = "<=" if self.max_value_inclusive else "<"
+                if max_check is not None:
+                    op = max_check.op
                     range_checks.append(f"({access} {op} {self.val_define_name_or_lit('MAX_VAL')})")
             if self.bits:
                 range_checks.append(f"!({access} & ~({self.val_define_name_or_lit('MSK')}))")

@@ -74,6 +74,8 @@ set(py_command
   Intmax2
   Intmax4
   InvalidIdentifiers
+  TypeLimits
+  TypeLimitBounds
   MapUnionPrimAlias
   EmptyContainer
   SingleElemList
@@ -126,4 +128,5 @@ execute_process(
 include(${PROJECT_BINARY_DIR}/corner_cases.cmake)
 
 target_link_libraries(corner_cases PRIVATE zephyr_interface)
+target_compile_options(corner_cases PRIVATE -Wtype-limits)
 target_link_libraries(app PRIVATE corner_cases)

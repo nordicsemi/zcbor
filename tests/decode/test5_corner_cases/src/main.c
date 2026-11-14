@@ -2971,6 +2971,178 @@ ZTEST(cbor_decode_test5, test_uint64_list)
 }
 
 
+ZTEST(cbor_decode_test5, test_type_limits)
+{
+	uint8_t type_limits_payload1[] = {LIST(7),
+		0x18, 0xFF, 0x19, 0xFF, 0xFF, 0x18, 0xFF, 0x18, 0x7F, 0x38, 0x7F, 0x20,
+		MAP(1), 0x18, 0xFF, 0x38, 0x7F, END
+		END
+	};
+	uint8_t type_limits_payload2[] = {LIST(7),
+		0x00, 0x00, 0x01, 0x38, 0x7F, 0x38, 0x7F, 0x38, 0x7F,
+		MAP(1), 0x00, 0x18, 0x7F, END
+		END
+	};
+	uint8_t type_limits_payload3_inv[] = {LIST(7), /* tl_uint8 = 256 */
+		0x19, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x20, MAP(1), 0x00, 0x00, END END
+	};
+	uint8_t type_limits_payload4_inv[] = {LIST(7), /* tl_uint8_min = 0 */
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x20, MAP(1), 0x00, 0x00, END END
+	};
+	uint8_t type_limits_payload5_inv[] = {LIST(7), /* tl_int8 = 128 */
+		0x00, 0x00, 0x01, 0x18, 0x80, 0x00, 0x20, MAP(1), 0x00, 0x00, END END
+	};
+	uint8_t type_limits_payload6_inv[] = {LIST(7), /* tl_int8_max = 101 */
+		0x00, 0x00, 0x01, 0x00, 0x18, 0x65, 0x20, MAP(1), 0x00, 0x00, END END
+	};
+	struct TypeLimits result;
+	size_t num_decode;
+	int ret;
+
+	ret = cbor_decode_TypeLimits(type_limits_payload1,
+		sizeof(type_limits_payload1), &result, &num_decode);
+	zassert_equal(ZCBOR_SUCCESS, ret, "%s\n", zcbor_error_str(ret));
+	zassert_equal(sizeof(type_limits_payload1), num_decode);
+	zassert_equal(UINT8_MAX, result.tl_uint8);
+	zassert_equal(UINT16_MAX, result.tl_uint16);
+	zassert_equal(UINT8_MAX, result.tl_uint8_min);
+	zassert_equal(INT8_MAX, result.tl_int8);
+	zassert_equal(INT8_MIN, result.tl_int8_max);
+	zassert_equal(-1, result.tl_nint8);
+	zassert_equal(UINT8_MAX, result.uintint_key);
+	zassert_equal(INT8_MIN, result.uintint);
+
+	ret = cbor_decode_TypeLimits(type_limits_payload2,
+		sizeof(type_limits_payload2), &result, &num_decode);
+	zassert_equal(ZCBOR_SUCCESS, ret, "%s\n", zcbor_error_str(ret));
+	zassert_equal(sizeof(type_limits_payload2), num_decode);
+	zassert_equal(0, result.tl_uint8);
+	zassert_equal(0, result.tl_uint16);
+	zassert_equal(1, result.tl_uint8_min);
+	zassert_equal(INT8_MIN, result.tl_int8);
+	zassert_equal(INT8_MIN, result.tl_int8_max);
+	zassert_equal(INT8_MIN, result.tl_nint8);
+	zassert_equal(0, result.uintint_key);
+	zassert_equal(INT8_MAX, result.uintint);
+
+	ret = cbor_decode_TypeLimits(type_limits_payload3_inv,
+		sizeof(type_limits_payload3_inv), &result, &num_decode);
+	zassert_equal(ZCBOR_ERR_INT_SIZE, ret, "%s\n", zcbor_error_str(ret));
+	ret = cbor_decode_TypeLimits(type_limits_payload4_inv,
+		sizeof(type_limits_payload4_inv), &result, &num_decode);
+	zassert_equal(ZCBOR_ERR_WRONG_RANGE, ret, "%s\n", zcbor_error_str(ret));
+	ret = cbor_decode_TypeLimits(type_limits_payload5_inv,
+		sizeof(type_limits_payload5_inv), &result, &num_decode);
+	zassert_equal(ZCBOR_ERR_INT_SIZE, ret, "%s\n", zcbor_error_str(ret));
+	ret = cbor_decode_TypeLimits(type_limits_payload6_inv,
+		sizeof(type_limits_payload6_inv), &result, &num_decode);
+	zassert_equal(ZCBOR_ERR_WRONG_RANGE, ret, "%s\n", zcbor_error_str(ret));
+}
+
+
+/* The encoding of a list element with a bound: a valid value at or just inside the bound, and
+ * an invalid value just outside it (if the bound isn't the limit of the C type). */
+struct bound_elem {
+	uint8_t len;
+	bool has_inv;
+	uint8_t valid[9];
+	uint8_t inv[9];
+};
+
+
+/* The elements of TypeLimitBounds. */
+static const struct bound_elem type_limit_bounds_elems[] = {
+	{1, true, {0x01}, {0x00}}, /* tlb_uint_gt0: 1, 0 */
+	{1, true, {0x00}, {0x01}}, /* tlb_uint_le0: 0, 1 */
+	{1, true, {0x00}, {0x01}}, /* tlb_uint_lt1: 0, 1 */
+	{1, false, {0x00}}, /* tlb_uint_ge0: 0 */
+	{2, true, {0x18, 0xFE}, {0x18, 0xFF}}, /* tlb_uint8_lt_max: 0xFE, 0xFF */
+	{3, true, {0x19, 0xFF, 0xFE}, {0x19, 0xFF, 0xFF}}, /* tlb_uint16_lt_max */
+	{5, true, {0x1A, 0xFF, 0xFF, 0xFF, 0xFE}, {0x1A, 0xFF, 0xFF, 0xFF, 0xFF}}, /* tlb_uint32_lt_max */
+	{9, true, {0x1B, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE},
+		{0x1B, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}}, /* tlb_uint64_lt_max */
+	{9, true, {0x1B, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF},
+		{0x1B, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE}}, /* tlb_uint64_ge_max */
+	{9, false, {0x1B, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}}, /* tlb_uint64_le_max */
+	{2, true, {0x18, 0x7E}, {0x18, 0x7F}}, /* tlb_int8_lt_max: 126, 127 */
+	{3, true, {0x19, 0x7F, 0xFE}, {0x19, 0x7F, 0xFF}}, /* tlb_int16_lt_max */
+	{5, true, {0x3A, 0x7F, 0xFF, 0xFF, 0xFE}, {0x3A, 0x7F, 0xFF, 0xFF, 0xFF}}, /* tlb_int32_gt_min */
+	{5, true, {0x1A, 0x7F, 0xFF, 0xFF, 0xFE}, {0x1A, 0x7F, 0xFF, 0xFF, 0xFF}}, /* tlb_int32_lt_max */
+	{9, true, {0x3B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE},
+		{0x3B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}}, /* tlb_int64_gt_min */
+	{9, true, {0x1B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE},
+		{0x1B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}}, /* tlb_int64_lt_max */
+	{9, false, {0x3B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}}, /* tlb_int64_ge_min */
+	{9, false, {0x1B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}}, /* tlb_int64_le_max */
+	{9, true, {0x3B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE},
+		{0x3B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}}, /* tlb_nint64_gt_min */
+};
+
+
+/* Build the payload of a list of elems, with the invalid value for element number inv_idx. */
+static size_t bounds_payload(uint8_t *payload, uint8_t list_start, const struct bound_elem *elems,
+		size_t num_elems, size_t inv_idx)
+{
+	const uint8_t list_start_end[] = {LIST(0), END}; /* Only used for END. */
+	size_t len = 0;
+
+	payload[len++] = list_start;
+	for (size_t i = 0; i < num_elems; i++) {
+		memcpy(&payload[len], (i == inv_idx) ? elems[i].inv : elems[i].valid, elems[i].len);
+		len += elems[i].len;
+	}
+	if (sizeof(list_start_end) > 1) {
+		payload[len++] = list_start_end[sizeof(list_start_end) - 1];
+	}
+	return len;
+}
+
+
+ZTEST(cbor_decode_test5, test_type_limit_bounds)
+{
+	uint8_t payload[110];
+	size_t payload_len;
+	struct TypeLimitBounds result;
+	size_t num_decode;
+	int ret;
+
+	payload_len = bounds_payload(payload, LIST2(3), type_limit_bounds_elems,
+		ARRAY_SIZE(type_limit_bounds_elems), SIZE_MAX);
+	ret = cbor_decode_TypeLimitBounds(payload, payload_len, &result, &num_decode);
+	zassert_equal(ZCBOR_SUCCESS, ret, "%s\n", zcbor_error_str(ret));
+	zassert_equal(payload_len, num_decode);
+	zassert_equal(1, result.tlb_uint_gt0);
+	zassert_equal(0, result.tlb_uint_le0);
+	zassert_equal(0, result.tlb_uint_lt1);
+	zassert_equal(0, result.tlb_uint_ge0);
+	zassert_equal(UINT8_MAX - 1, result.tlb_uint8_lt_max);
+	zassert_equal(UINT16_MAX - 1, result.tlb_uint16_lt_max);
+	zassert_equal(UINT32_MAX - 1, result.tlb_uint32_lt_max);
+	zassert_equal(UINT64_MAX - 1, result.tlb_uint64_lt_max);
+	zassert_equal(UINT64_MAX, result.tlb_uint64_ge_max);
+	zassert_equal(UINT64_MAX, result.tlb_uint64_le_max);
+	zassert_equal(INT8_MAX - 1, result.tlb_int8_lt_max);
+	zassert_equal(INT16_MAX - 1, result.tlb_int16_lt_max);
+	zassert_equal(INT32_MIN + 1, result.tlb_int32_gt_min);
+	zassert_equal(INT32_MAX - 1, result.tlb_int32_lt_max);
+	zassert_equal(INT64_MIN + 1, result.tlb_int64_gt_min);
+	zassert_equal(INT64_MAX - 1, result.tlb_int64_lt_max);
+	zassert_equal(INT64_MIN, result.tlb_int64_ge_min);
+	zassert_equal(INT64_MAX, result.tlb_int64_le_max);
+	zassert_equal(INT64_MIN + 1, result.tlb_nint64_gt_min);
+
+	for (size_t i = 0; i < ARRAY_SIZE(type_limit_bounds_elems); i++) {
+		if (!type_limit_bounds_elems[i].has_inv) {
+			continue;
+		}
+		payload_len = bounds_payload(payload, LIST2(3), type_limit_bounds_elems,
+			ARRAY_SIZE(type_limit_bounds_elems), i);
+		ret = cbor_decode_TypeLimitBounds(payload, payload_len, &result, &num_decode);
+		zassert_equal(ZCBOR_ERR_WRONG_RANGE, ret, "elem %zu: %s\n", i, zcbor_error_str(ret));
+	}
+}
+
+
 ZTEST(cbor_decode_test5, test_bstr_size)
 {
 	uint8_t bstr_size_payload1[] = {MAP(2),

@@ -426,6 +426,42 @@ Uint64List = [
 	* nint64_lit: -0x0123456789abcdef,
 ]
 
+; Ranges at the limits of the integer types used in the C code. Checks that always pass for the
+; type must be omitted, since compilers warn about them (-Wtype-limits).
+TypeLimits = [
+	tl_uint8: uint .size 1,
+	tl_uint16: uint .le 65535,
+	tl_uint8_min: 1..255,
+	tl_int8: -128..127,
+	tl_int8_max: -128..100,
+	tl_nint8: -128..-1,
+	tl_map: {uint .size 1 => int .size 1},
+]
+
+; Exclusive and inclusive bounds exactly at the limits of the integer types used in the C code.
+; Exclusive bounds at the limits must still be checked, inclusive ones must not.
+TypeLimitBounds = [
+	tlb_uint_gt0: uint .gt 0,
+	tlb_uint_le0: uint .le 0,
+	tlb_uint_lt1: uint .lt 1,
+	tlb_uint_ge0: uint .ge 0,
+	tlb_uint8_lt_max: uint .lt 0xff,
+	tlb_uint16_lt_max: uint .lt 0xffff,
+	tlb_uint32_lt_max: uint .lt 0xffffffff,
+	tlb_uint64_lt_max: uint .lt 0xffffffffffffffff,
+	tlb_uint64_ge_max: uint .ge 0xffffffffffffffff,
+	tlb_uint64_le_max: uint .le 0xffffffffffffffff,
+	tlb_int8_lt_max: -0x80...0x7f,
+	tlb_int16_lt_max: -0x8000...0x7fff,
+	tlb_int32_gt_min: int .gt -0x80000000,
+	tlb_int32_lt_max: int .lt 0x7fffffff,
+	tlb_int64_gt_min: int .gt -0x8000000000000000,
+	tlb_int64_lt_max: int .lt 0x7fffffffffffffff,
+	tlb_int64_ge_min: int .ge -0x8000000000000000,
+	tlb_int64_le_max: int .le 0x7fffffffffffffff,
+	tlb_nint64_gt_min: nint .gt -0x8000000000000000,
+]
+
 BstrSize = {
 	bstr12,
 	check: ("c" => bstr .size 16 / bstr .size 0),
