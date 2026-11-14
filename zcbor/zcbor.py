@@ -89,39 +89,39 @@ INT_MIN = {8: INT8_MIN, 16: INT16_MIN, 32: INT32_MIN, 64: INT64_MIN}
 INT_MAX = {8: INT8_MAX, 16: INT16_MAX, 32: INT32_MAX, 64: INT64_MAX}
 
 
-# ============================================================================
-# Custom Float Precision Support for YAML Conversion
-# ============================================================================
 # These classes allow YAML files to specify float16/float32 precision using
 # zcbor_float16 and zcbor_float32 tags, overriding cbor2's default float64.
-class Float16:
+class FloatBits:
+    """Base class for custom float precision wrappers."""
+
+    def __init__(self, value):
+        """Store the value as a float and generate bytes for CBOR encoding."""
+        self._value = float(value)
+        self.bytes = self.prefix + struct.pack(self.pattern, self._value)
+
+    def __repr__(self):
+        return f"{self.__class__.__name__}({self._value})"
+
+
+class Float16(FloatBits):
     """Wrapper for float16 (half precision) CBOR encoding (0xf9 + 2 bytes)"""
 
-    def __init__(self, value):
-        self.value = float(value)
-
-    def __repr__(self):
-        return f"Float16({self.value})"
+    pattern = ">e"
+    prefix = b"\xf9"
 
 
-class Float32:
+class Float32(FloatBits):
     """Wrapper for float32 (single precision) CBOR encoding (0xfa + 4 bytes)"""
 
-    def __init__(self, value):
-        self.value = float(value)
-
-    def __repr__(self):
-        return f"Float32({self.value})"
+    pattern = ">f"
+    prefix = b"\xfa"
 
 
-class Float64:
+class Float64(FloatBits):
     """Wrapper for float64 (double precision) CBOR encoding (0xfb + 8 bytes)"""
 
-    def __init__(self, value):
-        self.value = float(value)
-
-    def __repr__(self):
-        return f"Float64({self.value})"
+    pattern = ">d"
+    prefix = b"\xfb"
 
 
 def _custom_float_encoder(encoder, value):
@@ -132,18 +132,8 @@ def _custom_float_encoder(encoder, value):
     This encoder intercepts Float16/Float32/Float64 objects and encodes them
     with the correct CBOR type markers (0xf9/0xfa/0xfb).
     """
-    if isinstance(value, Float16):
-        # Encode as float16: 0xf9 + 2 bytes
-        f16_bytes = struct.pack(">e", value.value)
-        encoder.write(b"\xf9" + f16_bytes)
-    elif isinstance(value, Float32):
-        # Encode as float32: 0xfa + 4 bytes
-        f32_bytes = struct.pack(">f", value.value)
-        encoder.write(b"\xfa" + f32_bytes)
-    elif isinstance(value, Float64):
-        # Encode as float64: 0xfb + 8 bytes
-        f64_bytes = struct.pack(">d", value.value)
-        encoder.write(b"\xfb" + f64_bytes)
+    if isinstance(value, FloatBits):
+        encoder.write(value.bytes)
     else:
         raise TypeError(f"Cannot encode type {type(value)}: {value}")
 
@@ -2232,7 +2222,7 @@ class DataTranslator(CddlXcoder):
         "UINT": (int,),
         "INT": (int,),
         "NINT": (int,),
-        "FLOAT": (float, Float16, Float32, Float64),
+        "FLOAT": (float, FloatBits),
         "TSTR": (str,),
         "BSTR": (bytes,),
         "NIL": (type(None),),
