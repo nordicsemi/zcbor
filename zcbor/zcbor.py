@@ -281,6 +281,18 @@ def strict_loads(b):
     return strict_load(f)
 
 
+def hashable(obj):
+    """Convert lists to tuples and dicts to frozendicts, recursively, so the object can be used as a
+    map key. This matches how cbor2 decodes map keys."""
+    if isinstance(obj, (list, tuple)):
+        return tuple(hashable(elem) for elem in obj)
+    if isinstance(obj, dict):
+        return zfrozendict({key: hashable(val) for key, val in obj.items()})
+    if isinstance(obj, CBORTag):
+        return CBORTag(obj.tag, hashable(obj.value))
+    return obj
+
+
 def is_int(n):
     """Check if a string can be converted to an integer."""
     try:
@@ -2603,11 +2615,8 @@ CBOR-formatted bstr, all elements must be bstrs. If not, it is a programmer erro
             retval = dict()
             for key, val in obj.items():
                 if isinstance(key, str) and getrp(r"zcbor_keyval\d+").fullmatch(key) is not None:
-                    new_key = self._from_yaml_obj(val["key"], can)
-                    new_val = self._from_yaml_obj(val["val"], can)
-                    if isinstance(new_key, list):
-                        new_key = tuple(new_key)
-                    retval[new_key] = new_val
+                    new_key = hashable(self._from_yaml_obj(val["key"], can))
+                    retval[new_key] = self._from_yaml_obj(val["val"], can)
                 else:
                     retval[key] = self._from_yaml_obj(val, can)
             return retval
