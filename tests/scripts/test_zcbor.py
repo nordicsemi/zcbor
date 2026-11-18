@@ -1459,6 +1459,98 @@ class TestFloatYamlCompat(TestCase):
         self.assertIn(b"\xfa", cbor_bytes)
 
 
+class TestFloatValues(TestCase):
+    """Test that zcbor_float* values in YAML/JSON are checked by value, like CBOR floats."""
+
+    def setUp(self):
+        self.types = zcbor.DataTranslator.from_cddl(
+            cddl_string="""
+            L = [1.5]
+            M = {1.5 => uint}
+            R = [1.0..2.0]
+            E = [1.1]
+            D = {* float => uint}
+            A = [* float]
+            Gt = [float .gt 1.0]
+            Ge = [float .ge 1.0]
+            Lt = [float .lt 1.0]
+            Le = [float .le 1.0]
+            """,
+            default_max_qty=16,
+        ).my_types
+
+    def check(self, typ, json_str, cbor_hex, valid=True):
+        """Check that json_str converts to cbor_hex, or that both are rejected if not valid."""
+        cddl = self.types[typ]
+        with self.subTest(typ=typ, json_str=json_str):
+            if valid:
+                self.assertEqual(cbor_hex, cddl.from_json(json_str, yaml_compat=True).hex())
+                self.assertEqual(cbor_hex, cddl.from_yaml(json_str, yaml_compat=True).hex())
+                cddl.validate_str(bytes.fromhex(cbor_hex))
+            else:
+                for convert in (cddl.from_json, cddl.from_yaml):
+                    with self.assertRaises(zcbor.CddlValidationError):
+                        convert(json_str, yaml_compat=True)
+                with self.assertRaises(zcbor.CddlValidationError):
+                    cddl.validate_str(bytes.fromhex(cbor_hex))
+
+    def test_values(self):
+        for prec, enc15, enc25 in (
+            (16, "f93e00", "f94100"),
+            (32, "fa3fc00000", "fa40200000"),
+            (64, "fb3ff8000000000000", "fb4004000000000000"),
+        ):
+            for val, enc, valid in ((1.5, enc15, True), (2.5, enc25, False)):
+                f = f'{{"zcbor_float{prec}": {val}}}'
+                self.check("L", f"[{f}]", "81" + enc, valid)
+                self.check("M", f'{{"zcbor_keyval0": {{"key": {f}, "val": 1}}}}', f"a1{enc}01", valid)
+                self.check("R", f"[{f}]", "81" + enc, valid)
+        # The value is rounded to the precision, as in the CBOR.
+        self.check("E", '[{"zcbor_float16": 1.1}]', "81f93c66", valid=False)
+        self.check("E", '[{"zcbor_float64": 1.1}]', "81fb3ff199999999999a")
+        # Each value keeps its own encoding, also when equal to another.
+        self.check(
+            "A",
+            '[{"zcbor_float16": 1.5}, 1.5, {"zcbor_float32": 1.5}, {"zcbor_float64": 1.5}]',
+            "84f93e00fb3ff8000000000000fa3fc00000fb3ff8000000000000",
+        )
+
+    def test_nan(self):
+        """Test that a NaN wrapper is outside every range, and unequal to another NaN."""
+        for prec, enc in ((16, "f97e00"), (32, "fa7fc00000"), (64, "fb7ff8000000000000")):
+            f = f'{{"zcbor_float{prec}": NaN}}'
+            for typ in ("Gt", "Ge", "Lt", "Le"):
+                self.check(typ, f"[{f}]", "81" + enc, valid=False)
+            keyvals = (f'"zcbor_keyval{i}": {{"key": {f}, "val": {i}}}' for i in range(2))
+            self.check("D", "{" + ", ".join(keyvals) + "}", f"a2{enc}00{enc}01")
+
+    def test_duplicate_keys(self):
+        """Test that zcbor_keyval keys with the same value give a single map entry, like plain
+        float keys and CBOR keys, with the first key and the last value. NaN keys are all
+        different, like in CBOR."""
+        cddl = self.types["D"]
+        f16 = '{"zcbor_float16": %s}'
+        for keys, exp in (
+            (("1.5", "1.5"), "a1fb3ff800000000000001"),
+            ((f16 % 1.5, f16 % 1.5), "a1f93e0001"),
+            ((f16 % 1.5, "1.5"), "a1f93e0001"),
+            (("1.5", f16 % 1.5), "a1fb3ff800000000000001"),
+            ((f16 % 1.5, '{"zcbor_float32": 1.5}'), "a1f93e0001"),
+            ((f16 % 1.5, f16 % 2.5), "a2f93e0000f9410001"),
+            ((f16 % "NaN", f16 % "NaN"), "a2f97e0000f97e0001"),
+        ):
+            keyvals = (f'"zcbor_keyval{i}": {{"key": {key}, "val": {i}}}' for i, key in enumerate(keys))
+            self.check("D", "{" + ", ".join(keyvals) + "}", exp)
+        for cbor_hex, num_entries in (
+            ("a2f93e0000f93e0001", 1),
+            ("a2f93e0000fb3ff800000000000001", 1),
+            ("a2f97e0000f97e0001", 2),
+        ):
+            with self.subTest(cbor_hex=cbor_hex):
+                out = cddl.str_to_json(bytes.fromhex(cbor_hex), yaml_compat=True)
+                self.assertEqual(num_entries, len(safe_load(out)))
+
+
 class TestIntmax(CornerCaseTest):
     def test_intmax1(self):
         cddl = self.cddl_res.my_types["Intmax1"]

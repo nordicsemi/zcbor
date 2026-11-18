@@ -95,16 +95,42 @@ class FloatBits:
     """Base class for custom float precision wrappers."""
 
     def __init__(self, value):
-        """Store the value as a float and generate bytes for CBOR encoding.
-        ValueError if it isn't a float that fits the precision."""
+        """Generate bytes for CBOR encoding, and store the value they encode, i.e. rounded to the
+        precision. ValueError if it isn't a float that fits the precision."""
         try:
-            self._value = float(value)
-            self.bytes = self.prefix + struct.pack(self.pattern, self._value)
+            packed = struct.pack(self.pattern, float(value))
         except (TypeError, ValueError, OverflowError) as e:
             raise ValueError(f"Invalid {self.__class__.__name__} value {value!r}: {e}") from e
+        self.bytes = self.prefix + packed
+        self._value = struct.unpack(self.pattern, packed)[0]
 
     def __repr__(self):
         return f"{self.__class__.__name__}({self._value})"
+
+    # Compare and hash by value, like the floats that cbor2 decodes CBOR floats to: a wrapper is
+    # equal to a float, int or other wrapper with the same value, since the precision is only a
+    # matter of encoding. NaN is unequal to everything, like a float NaN.
+    @staticmethod
+    def _val(other):
+        return other._value if isinstance(other, FloatBits) else other
+
+    def __eq__(self, other):
+        return self._value == self._val(other)
+
+    def __lt__(self, other):
+        return self._value < self._val(other)
+
+    def __le__(self, other):
+        return self._value <= self._val(other)
+
+    def __gt__(self, other):
+        return self._value > self._val(other)
+
+    def __ge__(self, other):
+        return self._value >= self._val(other)
+
+    def __hash__(self):
+        return hash(self._value)
 
 
 class Float16(FloatBits):
