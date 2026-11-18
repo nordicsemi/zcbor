@@ -17,7 +17,6 @@ from datetime import datetime
 from itertools import tee, chain
 from cbor2 import (
     loads,
-    dumps,
     CBORTag,
     CBORDecoder,
     CBORDecodeError,
@@ -166,6 +165,12 @@ def _custom_float_encoder(encoder, value):
         encoder.write(value.bytes)
     else:
         raise TypeError(f"Cannot encode type {type(value)}: {value}")
+
+
+def _dumps(obj, canonical=False):
+    """cbor2.dumps() that can encode the Float16/Float32/Float64 wrappers. Use it for all encoding,
+    since any object converted from YAML/JSON can contain wrappers."""
+    return cbor2.dumps(obj, canonical=canonical, default=_custom_float_encoder)
 
 
 # ============================================================================
@@ -2640,7 +2645,7 @@ CBOR-formatted bstr, all elements must be bstrs. If not, it is a programmer erro
                 if isinstance(obj["zcbor_bstr"], str):
                     bstr = bytes.fromhex(obj["zcbor_bstr"])
                 else:
-                    bstr = dumps(self._from_yaml_obj(obj["zcbor_bstr"], can), canonical=can)
+                    bstr = _dumps(self._from_yaml_obj(obj["zcbor_bstr"], can), canonical=can)
                 return bstr
             elif ["zcbor_tag", "zcbor_tag_val"] == list(obj.keys()):
                 tag = obj["zcbor_tag"]
@@ -2706,7 +2711,7 @@ CBOR-formatted bstr, all elements must be bstrs. If not, it is a programmer erro
         yaml_obj = yaml_load(yaml_str)
         obj = self._from_yaml_obj(yaml_obj, canonical) if yaml_compat else yaml_obj
         self.validate_obj(obj)
-        return dumps(obj, canonical=canonical, default=_custom_float_encoder)
+        return _dumps(obj, canonical=canonical)
 
     def obj_to_yaml(self, obj, yaml_compat=False):
         """CBOR object => YAML str"""
@@ -2723,7 +2728,7 @@ CBOR-formatted bstr, all elements must be bstrs. If not, it is a programmer erro
         json_obj = json_load(json_str)
         obj = self._from_yaml_obj(json_obj, canonical) if yaml_compat else json_obj
         self.validate_obj(obj)
-        return dumps(obj, canonical=canonical, default=_custom_float_encoder)
+        return _dumps(obj, canonical=canonical)
 
     def obj_to_json(self, obj, yaml_compat=False):
         """CBOR object => JSON str"""

@@ -1551,6 +1551,44 @@ class TestFloatValues(TestCase):
                 self.assertEqual(num_entries, len(safe_load(out)))
 
 
+class TestFloatInBstr(PopenTest, TempdTest):
+    """Test that zcbor_float* values inside zcbor_bstr are encoded with their precision."""
+
+    cddl = "F16 = [bstr .cbor float16]\nB = [bstr]\n"
+    cases = (
+        ("F16", '[{"zcbor_bstr": {"zcbor_float16": 1.5}}]', "8143f93e00"),
+        ("B", '[{"zcbor_bstr": {"zcbor_float16": 1.5}}]', "8143f93e00"),
+        ("B", '[{"zcbor_bstr": {"zcbor_float32": 1.5}}]', "8145fa3fc00000"),
+        ("B", '[{"zcbor_bstr": [{"zcbor_bstr": {"zcbor_float16": 1.5}}]}]', "81458143f93e00"),
+    )
+
+    def test_api(self):
+        types = zcbor.DataTranslator.from_cddl(cddl_string=self.cddl, default_max_qty=16).my_types
+        for typ, data, exp in self.cases:
+            for canonical in (False, True):
+                with self.subTest(typ=typ, data=data, canonical=canonical):
+                    cddl = types[typ]
+                    for convert in (cddl.from_json, cddl.from_yaml):
+                        self.assertEqual(exp, convert(data, yaml_compat=True, canonical=canonical).hex())
+                    cddl.decode_str_yaml(data, yaml_compat=True, canonical=canonical)
+
+    def test_cli(self):
+        cddl_path = Path(self.tempd, "float_bstr.cddl")
+        cddl_path.write_text(self.cddl, encoding="utf-8")
+        for typ, data, exp in self.cases:
+            for input_as in ("json", "yaml"):
+                args = ["zcbor", "validate", "-c", str(cddl_path), "-t", typ, "-i", "-"]
+                args += ["--input-as", input_as, "--yaml-compatibility"]
+                with self.subTest(typ=typ, data=data, input_as=input_as):
+                    self.popen_test(args, data.encode())
+                args[1] = "convert"
+                args += ["-o", "-", "--output-as", "cborhex"]
+                for canonical in ([], ["--output-canonical"]):
+                    with self.subTest(typ=typ, data=data, input_as=input_as, canonical=canonical):
+                        out, _ = self.popen_test(args + canonical, data.encode())
+                        self.assertEqual(exp, out.decode().replace("\r\n", "\n").strip())
+
+
 class TestIntmax(CornerCaseTest):
     def test_intmax1(self):
         cddl = self.cddl_res.my_types["Intmax1"]
