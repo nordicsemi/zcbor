@@ -908,4 +908,31 @@ ZTEST(cbor_decode_testA, test_unordered_map19)
 	zassert_equal(ZCBOR_ERR_ELEMS_NOT_PROCESSED, err, "%s %d\n", zcbor_error_str(err), err);
 }
 
+ZTEST(cbor_decode_testA, test_unordered_map20)
+{
+	const uint8_t payload_unordered_map20_1[] = {
+		0x40 + STR_LEN(3, 1),
+		MAP(1),
+		0x01, 0xF6,
+		END
+	};
+	const uint8_t payload_unordered_map20_inv[] = {
+		0x40 + STR_LEN(3, 1),
+		MAP(1),
+		0x01, 0xF5,
+		END
+	};
+	struct zcbor_string unordered_map20;
+
+	int err = cbor_decode_UnorderedMap20(payload_unordered_map20_1,
+			sizeof(payload_unordered_map20_1), &unordered_map20, NULL);
+	zassert_equal(ZCBOR_SUCCESS, err, "%s %d\n", zcbor_error_str(err), err);
+	zassert_equal(&payload_unordered_map20_1[1], unordered_map20.value);
+	zassert_equal(sizeof(payload_unordered_map20_1) - 1, unordered_map20.len);
+
+	err = cbor_decode_UnorderedMap20(payload_unordered_map20_inv,
+			sizeof(payload_unordered_map20_inv), &unordered_map20, NULL);
+	zassert_not_equal(ZCBOR_SUCCESS, err);
+}
+
 ZTEST_SUITE(cbor_decode_testA, NULL, NULL, NULL, NULL, NULL);
