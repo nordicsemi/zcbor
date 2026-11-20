@@ -1946,6 +1946,87 @@ class TestIntRangeNames(TestCase):
             self.assertEqual(name, parsed.value[0].generate_base_name(), cddl)
 
 
+class TestTstrSizeBytes(PopenTest, TempdTest):
+    """.size on a tstr counts UTF-8 bytes, not characters (RFC 8610 3.8.1)."""
+
+    # (size, whether "æ" (2 bytes in UTF-8) fits)
+    sizes = (("2", True), ("(2..3)", True), ("1", False), ("(0..1)", False), ("3", False))
+
+    def test_validate(self):
+        for size, valid in self.sizes:
+            with self.subTest(size=size):
+                test = zcbor.DataTranslator.from_cddl(
+                    cddl_string=f"foo = tstr .size {size}", default_max_qty=16
+                ).my_types["foo"]
+                if valid:
+                    self.assertTrue(test.validate_obj("æ"))
+                    self.assertTrue(test.validate_str(cbor2.dumps("æ")))
+                else:
+                    with self.assertRaises(zcbor.CddlValidationError):
+                        test.validate_obj("æ")
+
+    def test_validate_cli(self):
+        cddl_path = self.tempd / "test.cddl"
+        for size, valid in self.sizes:
+            cddl_path.write_text(f"foo = tstr .size {size}\n", encoding="utf-8")
+            for input_as, data in (("json", b'"\\u00e6"'), ("cborhex", b"62c3a6")):
+                with self.subTest(size=size, input_as=input_as):
+                    self.popen_test(
+                        ["zcbor", "validate", "-c", cddl_path, "-t", "foo", "-i", "-"]
+                        + ["--input-as", input_as],
+                        data,
+                        exp_retcode=0 if valid else 1,
+                    )
+
+    def test_literal_size(self):
+        for cddl in ('"\\u00e6"', '"æ"', "'\\u00e6'"):
+            self.assertEqual(2, cp_from_cddl(f"foo = {cddl}").my_types["foo"].size, cddl)
+
+    def test_literal_lone_surrogate(self):
+        """UTF-8 can't encode a lone surrogate, so a literal with one is an error."""
+        for cddl, surrogate in (
+            (r'foo = ["\ud800"]', "d800"),
+            (r'foo = "a\u{dc00}"', "dc00"),
+            (r"foo = '\U0000d800'", "d800"),
+            (r'foo = "\udc00\ud800"', "dc00"),
+            (r'foo = {"\ud800" => int}', "d800"),
+            (r'foo = [? bar: tstr .default "\ud800"]', "d800"),
+            (r'foo = tstr .size 1 .eq "\ud800"', "d800"),
+        ):
+            with self.subTest(cddl=cddl):
+                with self.assertRaisesRegex(
+                    zcbor.CddlParsingError,
+                    rf"^String literal .* isn't valid Unicode, since it contains the lone "
+                    rf"surrogate \\u{surrogate}\.$",
+                ):
+                    cp_from_cddl(cddl)
+
+    def test_validate_lone_surrogate(self):
+        """A string from JSON or YAML can contain a lone surrogate, which isn't a valid tstr."""
+        for cddl in ("foo = tstr", "foo = tstr .size 3"):
+            test = zcbor.DataTranslator.from_cddl(cddl_string=cddl, default_max_qty=16)
+            with (
+                self.subTest(cddl=cddl),
+                self.assertRaisesRegex(
+                    zcbor.CddlValidationError,
+                    r"isn't valid Unicode, since it contains the lone surrogate",
+                ),
+            ):
+                test.my_types["foo"].validate_obj("a\udc00")
+
+        cddl_path = self.tempd / "test.cddl"
+        cddl_path.write_text("foo = tstr .size 3\n", encoding="utf-8")
+        for input_as in ("json", "yaml"):
+            with self.subTest(input_as=input_as):
+                _, stderr = self.popen_test(
+                    ["zcbor", "validate", "-c", cddl_path, "-t", "foo", "-i", "-"]
+                    + ["--input-as", input_as],
+                    b'"\\ud800"',
+                    exp_retcode=1,
+                )
+                self.assertIn(b"isn't valid Unicode, since it contains the lone surrogate", stderr)
+
+
 class TestDefines(PopenTest, TempdTest):
     def test_shared_header_is_mode_independent(self):
         """The shared type header must be identical for separate encode and decode runs."""
@@ -3614,6 +3695,11 @@ class TestParsingErrors(TestCase):
             r"\.eq value abc doesn't satisfy \.size 4\. Minimum length: 4\.",
         )
         self.cddl_parsing_error_test(
+            'foo = tstr .size 1 .eq "\\u00e6"',
+            'foo = tstr .size 2 .eq "\\u00e6"',
+            r"\.eq value .* doesn't satisfy \.size 1\. Maximum length: 1\.",
+        )
+        self.cddl_parsing_error_test(
             "foo = float .lt 3.14 .eq 3.14",
             "foo = float .le 3.14 .eq 3.14",
             r"\.eq value 3\.14 doesn't satisfy \.lt 3\.14\. Maximum value: 3\.14 \(exclusive\)\.",
@@ -3642,6 +3728,11 @@ class TestParsingErrors(TestCase):
             'foo = "abc" .size 4',
             'foo = "abc" .size 3',
             r"^Value abc doesn't satisfy \.size 4\. Minimum length: 4\.",
+        )
+        self.cddl_parsing_error_test(
+            'foo = "\\u00e6" .size 1',
+            'foo = "\\u00e6" .size 2',
+            r"^Value .* doesn't satisfy \.size 1\. Maximum length: 1\.",
         )
         self.cddl_parsing_error_test(
             "foo = 3.14 .lt 3.14",
@@ -3888,11 +3979,13 @@ class OtherTests(TestCase):
             ("int .size 1 .eq -5", "int .eq -5"),
             ("nint .size 1 .gt -6 .eq -5", "nint .eq -5"),
             ('tstr .size (1..3) .eq "abc"', 'tstr .eq "abc"'),
+            ('tstr .size 2 .eq "\\u00e6"', 'tstr .eq "\\u00e6"'),
             ("5 .size 1", "5"),
             ("-5 .size 1", "-5"),
             ("(5..5) .size 1", "5"),
             ("5 .size 1 .ge 3 .lt 6", "5"),
             ('"abc" .size 3', '"abc"'),
+            ('"\\u00e6" .size 2', '"\\u00e6"'),
             ("'abc' .size 3", "'abc'"),
             ("5 .ge 3", "5"),
             ("-5 .gt -6 .le -5", "-5"),

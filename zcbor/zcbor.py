@@ -489,18 +489,36 @@ def process_unicode_escape_sequences(escaped_str):
     return step4
 
 
+def find_surrogate(string):
+    """Return the first surrogate in string as an escape sequence, or None if there is none.
+
+    Surrogates are only meaningful in UTF-16, and can't be encoded as UTF-8."""
+    match = getrp(r"[\ud800-\udfff]").search(string)
+    return create_unicode_escape(ord(match.group(0))) if match else None
+
+
 def resolve_unicode_escape_sequences(val):
     """Resolve all unicode escape sequences in a string into the actual characters.
 
     This takes care to preserve any existing non-escaped characters already present.
     Some extra processing is needed because of the limitations of Python's unicode-escape codec.
+    Raise a CddlParsingError if the result can't be encoded as UTF-8.
     """
 
     # Escape all non-ascii unicode characters, otherwise "unicode-escape" doesn't work (https://stackoverflow.com/a/24519338/1463246)
-    val = getrp(r"[\u0080-\U0010FFFF]").sub(lambda m: create_unicode_escape(ord(m.group(0))), val)
+    escaped = getrp(r"[\u0080-\U0010FFFF]").sub(lambda m: create_unicode_escape(ord(m.group(0))), val)
 
     # Resolve all unicode escape sequences
-    return codec_decode(val, "unicode-escape")
+    resolved = codec_decode(escaped, "unicode-escape")
+    # process_unicode_escape_sequences() has already turned each surrogate pair into one
+    # character, so any surrogate left here has no partner, and can't be encoded as UTF-8.
+    surrogate = find_surrogate(resolved)
+    if surrogate is not None:
+        raise CddlParsingError(
+            f"String literal {val} isn't valid Unicode, since it contains the lone "
+            f"surrogate {surrogate}."
+        )
+    return resolved
 
 
 class CddlParser:
@@ -1170,7 +1188,7 @@ class CddlParser:
             if value is not None:
                 self.value = process_unicode_escape_sequences(value)
                 self.resolved_value = resolve_unicode_escape_sequences(self.value)
-                self.size = len(self.resolved_value)
+                self.size = len(self.resolved_value.encode("utf-8"))
         if self.type in ["UINT", "NINT"]:
             if value is not None:
                 check_cbor_int(value)
@@ -1221,6 +1239,9 @@ class CddlParser:
                     "" if self.max_value_inclusive else " (exclusive)"
                 )
         if self.type in ["TSTR", "BSTR"]:
+            if isinstance(value, str):
+                # .size counts the bytes of the encoded string (RFC 8610 3.8.1).
+                value = value.encode("utf-8")
             if self.min_size is not None and len(value) < self.min_size:
                 return f"Minimum length: {self.min_size}"
             if self.max_size is not None and len(value) > self.max_size:
@@ -2218,6 +2239,14 @@ class DataTranslator(CddlXcoder):
                 isinstance(obj, exp_type),
                 lambda: f"{str(self)}: Wrong type ({type(obj)}) of {str(obj)}, expected {str(exp_type)}",
             )
+            if self.type == "TSTR":
+                # A string from JSON or YAML can contain surrogates, which UTF-8 can't encode.
+                surrogate = find_surrogate(obj)
+                self._decode_assert(
+                    surrogate is None,
+                    lambda: f"{str(self)}: Text string isn't valid Unicode, since it contains the "
+                    f"lone surrogate {surrogate}.",
+                )
             if self.type in ["INT", "UINT", "NINT"]:
                 # cbor2 gives a Python int for both uint and nint, and bool is a subclass of int, so
                 # check the CBOR type here: bool for bools, uint for values >= 0, and nint for
