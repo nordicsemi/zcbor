@@ -151,3 +151,8 @@ UnorderedMap18 = {
 }
 
 map18_bad = (((6 => uint) // (1 => uint, 3 => tstr)), ? 5 => uint)
+
+UnorderedMap19 = {
+	2*2 1 => 5,
+	2 => uint,
+}

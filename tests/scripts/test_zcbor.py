@@ -1510,6 +1510,111 @@ class TestUnionIntQuantified(CornerCaseTest):
             cddl.decode_str(cbor2.dumps({4: True}))
 
 
+class TestExactCount(CornerCaseTest):
+    """Exact counts are enforced, with one repetition too few or too many of each element."""
+
+    def check(self, type_name, valid, invalid):
+        cddl = self.cddl_res.my_types[type_name]
+        for obj in valid:
+            with self.subTest(type=type_name, obj=obj):
+                self.assertTrue(cddl.validate_str(cbor2.dumps(obj)))
+        for obj in invalid:
+            with self.subTest(type=type_name, obj=obj):
+                with self.assertRaises(zcbor.CddlValidationError):
+                    cddl.validate_str(cbor2.dumps(obj))
+
+    def test_exact_count(self):
+        self.check(
+            "ExactCount",
+            [[5, 5, None, None, 1, "x", ["ab", "ab"], 7], [5, 5, None, None, 1, 2, 7]],
+            [
+                [5, None, None, 1, 2, 7],
+                [5, 5, 5, None, None, 1, 2, 7],
+                [5, 5, None, 1, 2, 7],
+                [5, 5, None, None, None, 1, 2, 7],
+                [5, 5, None, None, 1, 2, 3, 7],
+                [5, 5, None, None, 1, 2, ["ab"], 7],
+                [5, 5, None, None, 1, 2, ["ab", "ab", "ab"], 7],
+            ],
+        )
+
+    def test_exact_count_simples(self):
+        u = cbor2.undefined
+        elems = [[u, u], [True, True], [False, False], [1.5, 1.5]]
+        invalid = []
+        for i in range(len(elems)):
+            for n in (1, 3):
+                obj = elems[:i] + [[elems[i][0]] * n] + elems[i + 1 :]
+                invalid.append([e for elem in obj for e in elem])
+        self.check("ExactCountSimples", [[e for elem in elems for e in elem]], invalid)
+
+    def test_exact_count_any(self):
+        self.check("ExactCountAny", [[1, None]], [[1], [1, None, 2]])
+
+    def test_exact_count_one(self):
+        self.check(
+            "ExactCountOne",
+            [[5, None, 6, 7, 1]],
+            [
+                [None, 6, 7, 1],
+                [5, 5, None, 6, 7, 1],
+                [5, 6, 7, 1],
+                [5, None, None, 6, 7, 1],
+                [5, None, 1],
+                [5, None, 6, 7, 6, 7, 1],
+            ],
+        )
+
+    def test_opt_exact_count(self):
+        self.check("OptExactCount", [[5], [5, 5], [5, 5, 6]], [[5, 5, 5, 5]])
+
+    def test_exact_count_ref(self):
+        self.check(
+            "ExactCountRef",
+            [[5, 5, 6, 6, 6, 7, 7, 7, 7, 1]],
+            [
+                [5, 6, 6, 6, 7, 7, 7, 7, 1],
+                [5, 5, 5, 6, 6, 6, 7, 7, 7, 7, 1],
+                [5, 5, 6, 6, 7, 7, 7, 7, 1],
+                [5, 5, 6, 6, 6, 6, 7, 7, 7, 7, 1],
+                [5, 5, 6, 6, 6, 7, 7, 7, 1],
+                [5, 5, 6, 6, 6, 7, 7, 7, 7, 7, 1],
+            ],
+        )
+
+    def test_exact_count_opt_ref(self):
+        self.check(
+            "ExactCountOptRef",
+            [["x"], [7, 7, 8, 8, 8, 8, "x"]],
+            [[7, "x"], [7, 7, 7, "x"], [8, "x"], [7, 7, 8, 8, 8, "x"]],
+        )
+
+    def test_exact_count_nested(self):
+        self.check(
+            "ExactCountNested",
+            [[[5, 5], [5, 5], 6, 7, 6, 7, [8, 8]]],
+            [
+                [[5, 5], 6, 7, 6, 7, [8, 8]],
+                [[5, 5], [5, 5], [5, 5], 6, 7, 6, 7, [8, 8]],
+                [[5, 5], [5], 6, 7, 6, 7, [8, 8]],
+                [[5, 5, 5], [5, 5], 6, 7, 6, 7, [8, 8]],
+                [[5, 5], [5, 5], 6, 7, [8, 8]],
+                [[5, 5], [5, 5], 6, 7, 6, 7, 6, 7, [8, 8]],
+                [[5, 5], [5, 5], 6, 7, 6, 7, [8]],
+                [[5, 5], [5, 5], 6, 7, 6, 7, [8, 8, 8]],
+            ],
+        )
+
+    def test_exact_count_union(self):
+        self.check("ExactCountUnion", [[5, 5], [6, 6], ["x"]], [[5], [5, 5, 5], [6], [6, 6, 6]])
+
+    def test_exact_count_rep_union(self):
+        self.check("ExactCountRepUnion", [[5, 5, "x", 5, 5]], [[5, "x"], [5, 5, 5, "x"]])
+
+    def test_exact_count_var(self):
+        self.check("ExactCountVar", [["x", 5, 5, True], [5, 5]], [["x", 5, True], ["x", 5, 5, 5, True]])
+
+
 class TestIntSize(PopenTest, TempdTest):
     def do_test_int_size(self, mode, defines_arg, bit_size):
         self.popen_test(

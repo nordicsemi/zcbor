@@ -2812,4 +2812,179 @@ ZTEST(cbor_encode_test3, test_cbor_bstr_list)
 }
 
 
+/* Encode input, and check that the result is exactly exp_payload. */
+#define CHECK_ENCODE(type, input, exp_payload) do { \
+	uint8_t payload[50]; \
+	size_t num_encode; \
+	int ret = cbor_encode_##type(payload, sizeof(payload), input, &num_encode); \
+	zassert_equal(ZCBOR_SUCCESS, ret, #exp_payload ": %d\n", ret); \
+	zassert_equal(sizeof(exp_payload), num_encode, #exp_payload "\n"); \
+	zassert_mem_equal(exp_payload, payload, num_encode, #exp_payload "\n"); \
+} while (0)
+
+#define FLOAT_1_5 0xFB, 0x3F, 0xF8, 0, 0, 0, 0, 0, 0
+
+
+/* The tests below check that elements with exact counts, but no count members, are encoded
+ * exactly that many times. */
+ZTEST(cbor_encode_test3, test_exact_count)
+{
+	uint8_t exp_payload1[] = {
+		LIST(8), 5, 5, 0xF6, 0xF6, 0xF6, 0xF6,
+			LIST(2), 0x62, 'a', 'b', 0x62, 'a', 'b', END
+			7,
+		END
+	};
+	uint8_t exp_payload2[] = {
+		LIST(7), 5, 5, 0xF6, 0xF6, 0xF6, 0xF6, 7, END
+	};
+	struct ExactCount input = {
+		.ab_tstr_l_present = true,
+		.last = 7,
+	};
+
+	CHECK_ENCODE(ExactCount, &input, exp_payload1);
+	input.ab_tstr_l_present = false;
+	CHECK_ENCODE(ExactCount, &input, exp_payload2);
+}
+
+
+ZTEST(cbor_encode_test3, test_exact_count_simples)
+{
+	uint8_t exp_payload1[] = {
+		LIST(8), 0xF7, 0xF7, 0xF5, 0xF5, 0xF4, 0xF4, FLOAT_1_5, FLOAT_1_5, END
+	};
+
+	CHECK_ENCODE(ExactCountSimples, NULL, exp_payload1);
+}
+
+
+ZTEST(cbor_encode_test3, test_exact_count_bstr)
+{
+	uint8_t exp_payload1[] = {LIST(2), 0x42, 'a', 'b', 0x42, 'a', 'b', END};
+
+	CHECK_ENCODE(ExactCountBstr, NULL, exp_payload1);
+}
+
+
+ZTEST(cbor_encode_test3, test_exact_count_any)
+{
+	uint8_t exp_payload1[] = {LIST(2), 0xF6, 0xF6, END};
+
+	CHECK_ENCODE(ExactCountAny, NULL, exp_payload1);
+}
+
+
+ZTEST(cbor_encode_test3, test_exact_count_one)
+{
+	uint8_t exp_payload1[] = {LIST(5), 5, 0xF6, 6, 7, 1, END};
+	struct ExactCountOne input = {.last = 1};
+
+	CHECK_ENCODE(ExactCountOne, &input, exp_payload1);
+}
+
+
+ZTEST(cbor_encode_test3, test_opt_exact_count)
+{
+	uint8_t exp_payload1[] = {LIST(2), 5, 5, END};
+	uint8_t exp_payload2[] = {LIST(3), 5, 5, 6, END};
+	struct OptExactCount input = {
+		.ExactCount5_m_present = true,
+	};
+
+	CHECK_ENCODE(OptExactCount, &input, exp_payload1);
+	input.uint_present = true;
+	input.uint = 6;
+	CHECK_ENCODE(OptExactCount, &input, exp_payload2);
+}
+
+
+ZTEST(cbor_encode_test3, test_exact_count_ref)
+{
+	uint8_t exp_payload1[] = {LIST(A), 5, 5, 6, 6, 6, 7, 7, 7, 7, 1, END};
+	struct ExactCountRef input = {.last = 1};
+
+	CHECK_ENCODE(ExactCountRef, &input, exp_payload1);
+}
+
+
+ZTEST(cbor_encode_test3, test_exact_count_opt_ref)
+{
+	uint8_t exp_payload1[] = {LIST(1), 0x61, 'x', END};
+	uint8_t exp_payload2[] = {LIST(7), 7, 7, 8, 8, 8, 8, 0x61, 'x', END};
+	struct ExactCountOptRef input = {
+		.last = {.value = (const uint8_t *)"x", .len = 1},
+	};
+
+	CHECK_ENCODE(ExactCountOptRef, &input, exp_payload1);
+	input.ExactCount7_m_present = true;
+	input.ExactCount8_m_count = 2;
+	CHECK_ENCODE(ExactCountOptRef, &input, exp_payload2);
+}
+
+
+ZTEST(cbor_encode_test3, test_exact_count_nested)
+{
+	uint8_t exp_payload1[] = {
+		LIST(8), LIST(2), 5, 5, END LIST(2), 5, 5, END 6, 7, 6, 7,
+			LIST(2), 8, 8, END LIST(2), 8, 8, END
+		END
+	};
+	struct ExactCountNested input = {.uint8_l_count = 2};
+
+	CHECK_ENCODE(ExactCountNested, &input, exp_payload1);
+}
+
+
+ZTEST(cbor_encode_test3, test_exact_count_map)
+{
+	uint8_t exp_payload1[] = {MAP(3), 1, 5, 1, 5, 2, LIST(2), 0xF6, 0xF6, END END};
+
+	CHECK_ENCODE(ExactCountMap, NULL, exp_payload1);
+}
+
+
+ZTEST(cbor_encode_test3, test_exact_count_union)
+{
+	uint8_t exp_payload1[] = {LIST(2), 5, 5, END};
+	uint8_t exp_payload2[] = {LIST(2), 6, 6, END};
+	struct ExactCountUnion input = {.Union_choice = ExactCountUnion_union_uint5_c};
+
+	CHECK_ENCODE(ExactCountUnion, &input, exp_payload1);
+	input.Union_choice = ExactCountUnion_union_uint6_c;
+	CHECK_ENCODE(ExactCountUnion, &input, exp_payload2);
+}
+
+
+ZTEST(cbor_encode_test3, test_exact_count_rep_union)
+{
+	uint8_t exp_payload1[] = {LIST(5), 5, 5, 0x61, 'x', 5, 5, END};
+	struct ExactCountRepUnion input = {
+		.Union = {
+			{.Union_choice = ExactCountRepUnion_union_uint5_c},
+			{.tstr = {.value = (const uint8_t *)"x", .len = 1},
+				.Union_choice = ExactCountRepUnion_union_tstr_c},
+			{.Union_choice = ExactCountRepUnion_union_uint5_c},
+		},
+		.Union_count = 3,
+	};
+
+	CHECK_ENCODE(ExactCountRepUnion, &input, exp_payload1);
+}
+
+
+ZTEST(cbor_encode_test3, test_exact_count_var)
+{
+	uint8_t exp_payload1[] = {LIST(4), 0x61, 'x', 5, 5, 0xF5, END};
+	struct ExactCountVar input = {
+		.tstr = {{.value = (const uint8_t *)"x", .len = 1}},
+		.tstr_count = 1,
+		.Bool = {true},
+		.Bool_count = 1,
+	};
+
+	CHECK_ENCODE(ExactCountVar, &input, exp_payload1);
+}
+
+
 ZTEST_SUITE(cbor_encode_test3, NULL, NULL, NULL, NULL, NULL);

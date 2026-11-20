@@ -4397,4 +4397,345 @@ ZTEST(cbor_decode_test5, test_map3)
 }
 
 
+/* Decode payload, and check the return value and, on success, that all of it was consumed. */
+#define CHECK_DECODE(type, payload, result, exp_ret) do { \
+	size_t num_decode; \
+	int ret = cbor_decode_##type(payload, sizeof(payload), result, &num_decode); \
+	zassert_equal(exp_ret, ret, #payload ": %d\n", ret); \
+	if (ret == ZCBOR_SUCCESS) { \
+		zassert_equal(sizeof(payload), num_decode, #payload "\n"); \
+	} \
+} while (0)
+
+#define FLOAT_1_5 0xFB, 0x3F, 0xF8, 0, 0, 0, 0, 0, 0
+
+
+/* The tests below check that exact counts are enforced on elements that have no count
+ * member, with one too few and one too many repetitions of each element. */
+ZTEST(cbor_decode_test5, test_exact_count)
+{
+	uint8_t payload1[] = {
+		LIST(8), 5, 5, 0xF6, 0xF6, 0x01, 0x61, 'x',
+			LIST(2), 0x62, 'a', 'b', 0x62, 'a', 'b', END
+			7,
+		END
+	};
+	uint8_t payload2[] = {LIST(7), 5, 5, 0xF6, 0xF6, 0x01, 0x02, 7, END};
+	uint8_t five1_inv[] = {LIST(6), 5, 0xF6, 0xF6, 0x01, 0x02, 7, END};
+	uint8_t five3_inv[] = {LIST(8), 5, 5, 5, 0xF6, 0xF6, 0x01, 0x02, 7, END};
+	uint8_t nil1_inv[] = {LIST(6), 5, 5, 0xF6, 0x01, 0x02, 7, END};
+	uint8_t nil3_inv[] = {LIST(8), 5, 5, 0xF6, 0xF6, 0xF6, 0x01, 0x02, 7, END};
+	uint8_t any3_inv[] = {LIST(8), 5, 5, 0xF6, 0xF6, 0x01, 0x02, 0x03, 7, END};
+	uint8_t ab1_inv[] = {
+		LIST(8), 5, 5, 0xF6, 0xF6, 0x01, 0x02,
+			LIST(1), 0x62, 'a', 'b', END
+			7,
+		END
+	};
+	uint8_t ab3_inv[] = {
+		LIST(8), 5, 5, 0xF6, 0xF6, 0x01, 0x02,
+			LIST(3), 0x62, 'a', 'b', 0x62, 'a', 'b', 0x62, 'a', 'b', END
+			7,
+		END
+	};
+	struct ExactCount result;
+
+	CHECK_DECODE(ExactCount, payload1, &result, ZCBOR_SUCCESS);
+	zassert_true(result.ab_tstr_l_present, NULL);
+	zassert_equal(7, result.last, NULL);
+	CHECK_DECODE(ExactCount, payload2, &result, ZCBOR_SUCCESS);
+	zassert_false(result.ab_tstr_l_present, NULL);
+	zassert_equal(7, result.last, NULL);
+
+	CHECK_DECODE(ExactCount, five1_inv, &result, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCount, five3_inv, &result, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCount, nil1_inv, &result, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCount, nil3_inv, &result, ARR_ERR1);
+	CHECK_DECODE(ExactCount, any3_inv, &result, ARR_ERR1);
+	CHECK_DECODE(ExactCount, ab1_inv, &result, ZCBOR_ERR_WRONG_TYPE);
+	CHECK_DECODE(ExactCount, ab3_inv, &result, ZCBOR_ERR_WRONG_TYPE);
+}
+
+
+ZTEST(cbor_decode_test5, test_exact_count_simples)
+{
+	uint8_t payload1[] = {
+		LIST(8), 0xF7, 0xF7, 0xF5, 0xF5, 0xF4, 0xF4, FLOAT_1_5, FLOAT_1_5, END
+	};
+	uint8_t undef1_inv[] = {
+		LIST(7), 0xF7, 0xF5, 0xF5, 0xF4, 0xF4, FLOAT_1_5, FLOAT_1_5, END
+	};
+	uint8_t undef3_inv[] = {
+		LIST(9), 0xF7, 0xF7, 0xF7, 0xF5, 0xF5, 0xF4, 0xF4, FLOAT_1_5, FLOAT_1_5, END
+	};
+	uint8_t true1_inv[] = {
+		LIST(7), 0xF7, 0xF7, 0xF5, 0xF4, 0xF4, FLOAT_1_5, FLOAT_1_5, END
+	};
+	uint8_t true3_inv[] = {
+		LIST(9), 0xF7, 0xF7, 0xF5, 0xF5, 0xF5, 0xF4, 0xF4, FLOAT_1_5, FLOAT_1_5, END
+	};
+	uint8_t false1_inv[] = {
+		LIST(7), 0xF7, 0xF7, 0xF5, 0xF5, 0xF4, FLOAT_1_5, FLOAT_1_5, END
+	};
+	uint8_t false3_inv[] = {
+		LIST(9), 0xF7, 0xF7, 0xF5, 0xF5, 0xF4, 0xF4, 0xF4, FLOAT_1_5, FLOAT_1_5, END
+	};
+	uint8_t float1_inv[] = {
+		LIST(7), 0xF7, 0xF7, 0xF5, 0xF5, 0xF4, 0xF4, FLOAT_1_5, END
+	};
+	uint8_t float3_inv[] = {
+		LIST(9), 0xF7, 0xF7, 0xF5, 0xF5, 0xF4, 0xF4, FLOAT_1_5, FLOAT_1_5, FLOAT_1_5, END
+	};
+
+	CHECK_DECODE(ExactCountSimples, payload1, NULL, ZCBOR_SUCCESS);
+	CHECK_DECODE(ExactCountSimples, undef1_inv, NULL, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountSimples, undef3_inv, NULL, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountSimples, true1_inv, NULL, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountSimples, true3_inv, NULL, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountSimples, false1_inv, NULL, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountSimples, false3_inv, NULL, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountSimples, float1_inv, NULL, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountSimples, float3_inv, NULL, ARR_ERR1);
+}
+
+
+ZTEST(cbor_decode_test5, test_exact_count_bstr)
+{
+	uint8_t payload1[] = {LIST(2), 0x42, 'a', 'b', 0x42, 'a', 'b', END};
+	uint8_t bstr1_inv[] = {LIST(1), 0x42, 'a', 'b', END};
+	uint8_t bstr3_inv[] = {LIST(3), 0x42, 'a', 'b', 0x42, 'a', 'b', 0x42, 'a', 'b', END};
+
+	CHECK_DECODE(ExactCountBstr, payload1, NULL, ZCBOR_SUCCESS);
+	CHECK_DECODE(ExactCountBstr, bstr1_inv, NULL, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountBstr, bstr3_inv, NULL, ARR_ERR1);
+}
+
+
+ZTEST(cbor_decode_test5, test_exact_count_any)
+{
+	uint8_t payload1[] = {LIST(2), 1, 0xF6, END};
+	uint8_t any1_inv[] = {LIST(1), 1, END};
+	uint8_t any3_inv[] = {LIST(3), 1, 0xF6, 2, END};
+
+	CHECK_DECODE(ExactCountAny, payload1, NULL, ZCBOR_SUCCESS);
+	CHECK_DECODE(ExactCountAny, any1_inv, NULL, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountAny, any3_inv, NULL, ARR_ERR1);
+}
+
+
+ZTEST(cbor_decode_test5, test_exact_count_one)
+{
+	uint8_t payload1[] = {LIST(5), 5, 0xF6, 6, 7, 1, END};
+	uint8_t five0_inv[] = {LIST(4), 0xF6, 6, 7, 1, END};
+	uint8_t five2_inv[] = {LIST(6), 5, 5, 0xF6, 6, 7, 1, END};
+	uint8_t nil0_inv[] = {LIST(4), 5, 6, 7, 1, END};
+	uint8_t nil2_inv[] = {LIST(6), 5, 0xF6, 0xF6, 6, 7, 1, END};
+	uint8_t group0_inv[] = {LIST(3), 5, 0xF6, 1, END};
+	uint8_t group2_inv[] = {LIST(7), 5, 0xF6, 6, 7, 6, 7, 1, END};
+	struct ExactCountOne result;
+
+	CHECK_DECODE(ExactCountOne, payload1, &result, ZCBOR_SUCCESS);
+	zassert_equal(1, result.last, NULL);
+	CHECK_DECODE(ExactCountOne, five0_inv, &result, ZCBOR_ERR_WRONG_TYPE);
+	CHECK_DECODE(ExactCountOne, five2_inv, &result, ZCBOR_ERR_WRONG_TYPE);
+	CHECK_DECODE(ExactCountOne, nil0_inv, &result, ZCBOR_ERR_WRONG_TYPE);
+	CHECK_DECODE(ExactCountOne, nil2_inv, &result, ZCBOR_ERR_WRONG_TYPE);
+	CHECK_DECODE(ExactCountOne, group0_inv, &result, ZCBOR_ERR_WRONG_VALUE);
+	CHECK_DECODE(ExactCountOne, group2_inv, &result, ARR_ERR1);
+}
+
+
+ZTEST(cbor_decode_test5, test_opt_exact_count)
+{
+	uint8_t payload1[] = {LIST(1), 5, END};
+	uint8_t payload2[] = {LIST(2), 5, 5, END};
+	uint8_t payload3[] = {LIST(3), 5, 5, 6, END};
+	uint8_t payload4_inv[] = {LIST(4), 5, 5, 5, 5, END};
+	struct OptExactCount result;
+
+	CHECK_DECODE(OptExactCount, payload1, &result, ZCBOR_SUCCESS);
+	zassert_false(result.ExactCount5_m_present, NULL);
+	zassert_true(result.uint_present, NULL);
+	zassert_equal(5, result.uint, NULL);
+
+	CHECK_DECODE(OptExactCount, payload2, &result, ZCBOR_SUCCESS);
+	zassert_true(result.ExactCount5_m_present, NULL);
+	zassert_false(result.uint_present, NULL);
+
+	CHECK_DECODE(OptExactCount, payload3, &result, ZCBOR_SUCCESS);
+	zassert_true(result.ExactCount5_m_present, NULL);
+	zassert_true(result.uint_present, NULL);
+	zassert_equal(6, result.uint, NULL);
+
+	CHECK_DECODE(OptExactCount, payload4_inv, &result, ARR_ERR1);
+}
+
+
+ZTEST(cbor_decode_test5, test_exact_count_ref)
+{
+	uint8_t payload1[] = {LIST(A), 5, 5, 6, 6, 6, 7, 7, 7, 7, 1, END};
+	uint8_t five1_inv[] = {LIST(9), 5, 6, 6, 6, 7, 7, 7, 7, 1, END};
+	uint8_t five3_inv[] = {LIST(B), 5, 5, 5, 6, 6, 6, 7, 7, 7, 7, 1, END};
+	uint8_t six2_inv[] = {LIST(9), 5, 5, 6, 6, 7, 7, 7, 7, 1, END};
+	uint8_t six4_inv[] = {LIST(B), 5, 5, 6, 6, 6, 6, 7, 7, 7, 7, 1, END};
+	uint8_t seven3_inv[] = {LIST(9), 5, 5, 6, 6, 6, 7, 7, 7, 1, END};
+	uint8_t seven5_inv[] = {LIST(B), 5, 5, 6, 6, 6, 7, 7, 7, 7, 7, 1, END};
+	struct ExactCountRef result;
+
+	CHECK_DECODE(ExactCountRef, payload1, &result, ZCBOR_SUCCESS);
+	zassert_equal(1, result.last, NULL);
+	CHECK_DECODE(ExactCountRef, five1_inv, &result, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountRef, five3_inv, &result, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountRef, six2_inv, &result, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountRef, six4_inv, &result, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountRef, seven3_inv, &result, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountRef, seven5_inv, &result, ARR_ERR1);
+}
+
+
+ZTEST(cbor_decode_test5, test_exact_count_opt_ref)
+{
+	uint8_t payload1[] = {LIST(1), 0x61, 'x', END};
+	uint8_t payload2[] = {LIST(7), 7, 7, 8, 8, 8, 8, 0x61, 'x', END};
+	uint8_t seven1_inv[] = {LIST(2), 7, 0x61, 'x', END};
+	uint8_t seven3_inv[] = {LIST(4), 7, 7, 7, 0x61, 'x', END};
+	uint8_t eight1_inv[] = {LIST(2), 8, 0x61, 'x', END};
+	uint8_t eight3_inv[] = {LIST(6), 7, 7, 8, 8, 8, 0x61, 'x', END};
+	struct ExactCountOptRef result;
+
+	CHECK_DECODE(ExactCountOptRef, payload1, &result, ZCBOR_SUCCESS);
+	zassert_false(result.ExactCount7_m_present, NULL);
+	zassert_equal(0, result.ExactCount8_m_count, NULL);
+	CHECK_DECODE(ExactCountOptRef, payload2, &result, ZCBOR_SUCCESS);
+	zassert_true(result.ExactCount7_m_present, NULL);
+	zassert_equal(2, result.ExactCount8_m_count, NULL);
+	CHECK_DECODE(ExactCountOptRef, seven1_inv, &result, ZCBOR_ERR_WRONG_TYPE);
+	CHECK_DECODE(ExactCountOptRef, seven3_inv, &result, ZCBOR_ERR_WRONG_TYPE);
+	CHECK_DECODE(ExactCountOptRef, eight1_inv, &result, ZCBOR_ERR_WRONG_TYPE);
+	CHECK_DECODE(ExactCountOptRef, eight3_inv, &result, ZCBOR_ERR_WRONG_TYPE);
+}
+
+
+ZTEST(cbor_decode_test5, test_exact_count_nested)
+{
+	uint8_t payload1[] = {
+		LIST(7), LIST(2), 5, 5, END LIST(2), 5, 5, END 6, 7, 6, 7, LIST(2), 8, 8, END END
+	};
+	uint8_t outer1_inv[] = {
+		LIST(6), LIST(2), 5, 5, END 6, 7, 6, 7, LIST(2), 8, 8, END END
+	};
+	uint8_t outer3_inv[] = {
+		LIST(8), LIST(2), 5, 5, END LIST(2), 5, 5, END LIST(2), 5, 5, END
+			6, 7, 6, 7, LIST(2), 8, 8, END END
+	};
+	uint8_t inner1_inv[] = {
+		LIST(7), LIST(2), 5, 5, END LIST(1), 5, END 6, 7, 6, 7, LIST(2), 8, 8, END END
+	};
+	uint8_t inner3_inv[] = {
+		LIST(7), LIST(3), 5, 5, 5, END LIST(2), 5, 5, END 6, 7, 6, 7, LIST(2), 8, 8, END END
+	};
+	uint8_t group1_inv[] = {
+		LIST(5), LIST(2), 5, 5, END LIST(2), 5, 5, END 6, 7, LIST(2), 8, 8, END END
+	};
+	uint8_t group3_inv[] = {
+		LIST(9), LIST(2), 5, 5, END LIST(2), 5, 5, END 6, 7, 6, 7, 6, 7,
+			LIST(2), 8, 8, END END
+	};
+	uint8_t rep_inner1_inv[] = {
+		LIST(7), LIST(2), 5, 5, END LIST(2), 5, 5, END 6, 7, 6, 7, LIST(1), 8, END END
+	};
+	uint8_t rep_inner3_inv[] = {
+		LIST(7), LIST(2), 5, 5, END LIST(2), 5, 5, END 6, 7, 6, 7, LIST(3), 8, 8, 8, END END
+	};
+	struct ExactCountNested result;
+
+	CHECK_DECODE(ExactCountNested, payload1, &result, ZCBOR_SUCCESS);
+	zassert_equal(1, result.uint8_l_count, NULL);
+	CHECK_DECODE(ExactCountNested, outer1_inv, &result, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountNested, outer3_inv, &result, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountNested, inner1_inv, &result, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountNested, inner3_inv, &result, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountNested, group1_inv, &result, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountNested, group3_inv, &result, ARR_ERR1);
+	CHECK_DECODE(ExactCountNested, rep_inner1_inv, &result, ARR_ERR1);
+	CHECK_DECODE(ExactCountNested, rep_inner3_inv, &result, ARR_ERR1);
+}
+
+
+ZTEST(cbor_decode_test5, test_exact_count_map)
+{
+	uint8_t payload1[] = {MAP(3), 1, 5, 1, 5, 2, LIST(2), 0xF6, 0xF6, END END};
+	uint8_t one1_inv[] = {MAP(2), 1, 5, 2, LIST(2), 0xF6, 0xF6, END END};
+	uint8_t one3_inv[] = {MAP(4), 1, 5, 1, 5, 1, 5, 2, LIST(2), 0xF6, 0xF6, END END};
+	uint8_t nil1_inv[] = {MAP(3), 1, 5, 1, 5, 2, LIST(1), 0xF6, END END};
+	uint8_t nil3_inv[] = {MAP(3), 1, 5, 1, 5, 2, LIST(3), 0xF6, 0xF6, 0xF6, END END};
+
+	CHECK_DECODE(ExactCountMap, payload1, NULL, ZCBOR_SUCCESS);
+	CHECK_DECODE(ExactCountMap, one1_inv, NULL, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountMap, one3_inv, NULL, ZCBOR_ERR_WRONG_VALUE);
+	CHECK_DECODE(ExactCountMap, nil1_inv, NULL, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountMap, nil3_inv, NULL, ARR_ERR1);
+}
+
+
+ZTEST(cbor_decode_test5, test_exact_count_union)
+{
+	uint8_t payload1[] = {LIST(2), 5, 5, END};
+	uint8_t payload2[] = {LIST(2), 6, 6, END};
+	uint8_t payload3[] = {LIST(1), 0x61, 'x', END};
+	uint8_t five1_inv[] = {LIST(1), 5, END};
+	uint8_t five3_inv[] = {LIST(3), 5, 5, 5, END};
+	uint8_t six1_inv[] = {LIST(1), 6, END};
+	uint8_t six3_inv[] = {LIST(3), 6, 6, 6, END};
+	struct ExactCountUnion result;
+
+	CHECK_DECODE(ExactCountUnion, payload1, &result, ZCBOR_SUCCESS);
+	zassert_equal(ExactCountUnion_union_uint5_c, result.Union_choice, NULL);
+	CHECK_DECODE(ExactCountUnion, payload2, &result, ZCBOR_SUCCESS);
+	zassert_equal(ExactCountUnion_union_uint6_c, result.Union_choice, NULL);
+	CHECK_DECODE(ExactCountUnion, payload3, &result, ZCBOR_SUCCESS);
+	zassert_equal(ExactCountUnion_union_tstr_c, result.Union_choice, NULL);
+	CHECK_DECODE(ExactCountUnion, five1_inv, &result, ZCBOR_ERR_WRONG_TYPE);
+	CHECK_DECODE(ExactCountUnion, five3_inv, &result, ARR_ERR1);
+	CHECK_DECODE(ExactCountUnion, six1_inv, &result, ZCBOR_ERR_WRONG_TYPE);
+	CHECK_DECODE(ExactCountUnion, six3_inv, &result, ARR_ERR1);
+}
+
+
+ZTEST(cbor_decode_test5, test_exact_count_rep_union)
+{
+	uint8_t payload1[] = {LIST(5), 5, 5, 0x61, 'x', 5, 5, END};
+	uint8_t five1_inv[] = {LIST(2), 5, 0x61, 'x', END};
+	uint8_t five3_inv[] = {LIST(4), 5, 5, 5, 0x61, 'x', END};
+	struct ExactCountRepUnion result;
+
+	CHECK_DECODE(ExactCountRepUnion, payload1, &result, ZCBOR_SUCCESS);
+	zassert_equal(3, result.Union_count, NULL);
+	zassert_equal(ExactCountRepUnion_union_uint5_c, result.Union[0].Union_choice, NULL);
+	zassert_equal(ExactCountRepUnion_union_tstr_c, result.Union[1].Union_choice, NULL);
+	zassert_equal(ExactCountRepUnion_union_uint5_c, result.Union[2].Union_choice, NULL);
+	CHECK_DECODE(ExactCountRepUnion, five1_inv, &result, ARR_ERR1);
+	CHECK_DECODE(ExactCountRepUnion, five3_inv, &result, ARR_ERR1);
+}
+
+
+ZTEST(cbor_decode_test5, test_exact_count_var)
+{
+	uint8_t payload1[] = {LIST(4), 0x61, 'x', 5, 5, 0xF5, END};
+	uint8_t payload2[] = {LIST(2), 5, 5, END};
+	uint8_t five1_inv[] = {LIST(3), 0x61, 'x', 5, 0xF5, END};
+	uint8_t five3_inv[] = {LIST(5), 0x61, 'x', 5, 5, 5, 0xF5, END};
+	struct ExactCountVar result;
+
+	CHECK_DECODE(ExactCountVar, payload1, &result, ZCBOR_SUCCESS);
+	zassert_equal(1, result.tstr_count, NULL);
+	zassert_equal(1, result.Bool_count, NULL);
+	CHECK_DECODE(ExactCountVar, payload2, &result, ZCBOR_SUCCESS);
+	zassert_equal(0, result.tstr_count, NULL);
+	zassert_equal(0, result.Bool_count, NULL);
+	CHECK_DECODE(ExactCountVar, five1_inv, &result, ZCBOR_ERR_ITERATIONS);
+	CHECK_DECODE(ExactCountVar, five3_inv, &result, ARR_ERR1);
+}
+
+
 ZTEST_SUITE(cbor_decode_test5, NULL, NULL, NULL, NULL, NULL);
