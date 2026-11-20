@@ -1916,8 +1916,16 @@ class CddlXcoder(CddlParser):
         return self.optional_quantifier()
 
     def count_var_condition(self):
-        """Whether to include a "count" variable for this element."""
+        """Whether this element can occur more than once, so it is xcoded with
+        zcbor_multi_*(). Whether it has a "count" member is count_member_condition()."""
         return (not isinstance(self.max_qty, int)) or self.max_qty > 1
+
+    def count_member_condition(self):
+        """Whether this element's count needs a member variable of its own.
+
+        An unambiguous element (e.g. 2*2 5) always has its exact count, and needs no storage.
+        """
+        return self.count_var_condition() and not self.is_unambiguous()
 
     def multi_var_condition(self):
         """Whether any extra variables are to be included for this element outside
@@ -2711,7 +2719,15 @@ class CodeGenerator(CddlXcoder):
         return "%s_count" % (self.var_name())
 
     def count_var_access(self):
-        """Full "path" of the "count" variable for this element."""
+        """Full "path" of the "count" variable for this element.
+
+        If there is no variable (see count_member_condition()), return the exact count as a
+        compound literal instead, e.g. (size_t){2}. zcbor_multi_decode() writes the decoded count
+        through its address, and that value is lost. The literal lives until the end of the
+        enclosing block.
+        """
+        if not self.count_member_condition():
+            return f"(size_t){{{self.val_define_name_or_lit('QTY')}}}"
         return self.access_append(self.count_var_name())
 
     def choice_var_name(self):
@@ -2817,6 +2833,9 @@ class CodeGenerator(CddlXcoder):
             or self.reduced_key_var_condition()
             or self.cbor_var_condition()
             or (self.tags and self in self.my_types.values())
+            # References call the type's function, so a quantified type needs one, also
+            # when it has no typedef (is_unambiguous()).
+            or (self.multi_var_condition() and self in self.my_types.values())
             or self.type_def_condition()
             or (self.type in ["LIST", "MAP"])
             or (self.type == "GROUP" and len(self.value) != 0)

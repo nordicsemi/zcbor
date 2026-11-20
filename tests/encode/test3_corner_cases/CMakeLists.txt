@@ -89,6 +89,19 @@ set(py_command
   OptFloatThenInt
   OptTypeUnion
   CborBstrList
+  ExactCount
+  OptExactCount
+  ExactCountSimples
+  ExactCountBstr
+  ExactCountAny
+  ExactCountOne
+  ExactCountRef
+  ExactCountOptRef
+  ExactCountNested
+  ExactCountMap
+  ExactCountUnion
+  ExactCountRepUnion
+  ExactCountVar
   -e
   ${bit_arg}
   --short-names

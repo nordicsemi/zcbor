@@ -855,4 +855,57 @@ ZTEST(cbor_decode_testA, test_unordered_map18)
 	zassert_not_equal(ZCBOR_SUCCESS, err);
 }
 
+/* 2*2 1 => 5 has no count member, but must still be found exactly twice. */
+ZTEST(cbor_decode_testA, test_unordered_map19)
+{
+	const uint8_t payload_unordered_map19_1[] = {
+		MAP(3),
+		0x02, 0x03,
+		0x01, 0x05,
+		0x01, 0x05,
+		END
+	};
+	const uint8_t payload_unordered_map19_2[] = {
+		MAP(3),
+		0x01, 0x05,
+		0x02, 0x03,
+		0x01, 0x05,
+		END
+	};
+	const uint8_t payload_unordered_map19_1_inv[] = {
+		MAP(2),
+		0x02, 0x03,
+		0x01, 0x05,
+		END
+	};
+	const uint8_t payload_unordered_map19_3_inv[] = {
+		MAP(4),
+		0x01, 0x05,
+		0x02, 0x03,
+		0x01, 0x05,
+		0x01, 0x05,
+		END
+	};
+
+	struct UnorderedMap19 unordered_map19;
+
+	int err = cbor_decode_UnorderedMap19(payload_unordered_map19_1,
+			sizeof(payload_unordered_map19_1), &unordered_map19, NULL);
+	zassert_equal(ZCBOR_SUCCESS, err, "%s %d\n", zcbor_error_str(err), err);
+	zassert_equal(3, unordered_map19.UnorderedMap19_uint2uint);
+
+	err = cbor_decode_UnorderedMap19(payload_unordered_map19_2,
+			sizeof(payload_unordered_map19_2), &unordered_map19, NULL);
+	zassert_equal(ZCBOR_SUCCESS, err, "%s %d\n", zcbor_error_str(err), err);
+	zassert_equal(3, unordered_map19.UnorderedMap19_uint2uint);
+
+	err = cbor_decode_UnorderedMap19(payload_unordered_map19_1_inv,
+			sizeof(payload_unordered_map19_1_inv), &unordered_map19, NULL);
+	zassert_equal(ZCBOR_ERR_ITERATIONS, err, "%s %d\n", zcbor_error_str(err), err);
+
+	err = cbor_decode_UnorderedMap19(payload_unordered_map19_3_inv,
+			sizeof(payload_unordered_map19_3_inv), &unordered_map19, NULL);
+	zassert_equal(ZCBOR_ERR_ELEMS_NOT_PROCESSED, err, "%s %d\n", zcbor_error_str(err), err);
+}
+
 ZTEST_SUITE(cbor_decode_testA, NULL, NULL, NULL, NULL, NULL);

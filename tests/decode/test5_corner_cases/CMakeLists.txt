@@ -111,6 +111,19 @@ set(py_command
     MapIndirect
     MapOptElem2
     Map3
+    ExactCount
+    OptExactCount
+    ExactCountSimples
+    ExactCountBstr
+    ExactCountAny
+    ExactCountOne
+    ExactCountRef
+    ExactCountOptRef
+    ExactCountNested
+    ExactCountMap
+    ExactCountUnion
+    ExactCountRepUnion
+    ExactCountVar
   --decode
   --git-sha-header
   --short-names

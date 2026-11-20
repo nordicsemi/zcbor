@@ -650,3 +650,30 @@ Map2Opt = {
 Map3Inner = {"1": int}
 
 Map3 = { "inner": [Map3Inner] }
+
+; Literals, nil and any with an exact count above 1 have no count member.
+ExactCount = [2*2 5, 2*2 nil, 2*2 any, ?[2*2 "ab"], last: uint]
+
+; A reference to an unambiguous type with an exact count above 1.
+OptExactCount = [? ExactCount5, ? uint]
+ExactCount5 = (2*2 5)
+
+; The other unambiguous values, and a count of 1, which isn't repeated.
+ExactCountSimples = [2*2 undefined, 2*2 true, 2*2 false, 2*2 1.5]
+ExactCountBstr = [2*2 'ab']
+ExactCountAny = [2*2 any]
+ExactCountOne = [1*1 5, 1*1 nil, 1*1 (6, 7), last: uint]
+
+; References to types with exact counts, and exact counts on references.
+ExactCountRef = [ExactCount5, 3*3 ExactCount6, 2*2 ExactCount7, last: uint]
+ExactCountOptRef = [? ExactCount7, * ExactCount8, last: tstr]
+ExactCount6 = 6
+ExactCount7 = (2*2 7)
+ExactCount8 = (2*2 8)
+
+; Inside containers and unions, and next to variable counts. ExactCountMap has duplicate keys.
+ExactCountNested = [2*2 [2*2 5], 2*2 (6, 7), * [2*2 8]]
+ExactCountMap = {2*2 1 => 5, 2 => [2*2 nil]}
+ExactCountUnion = [2*2 5 // 2*2 6 // tstr]
+ExactCountRepUnion = [* (2*2 5 // tstr)]
+ExactCountVar = [* tstr, 2*2 5, * bool]
