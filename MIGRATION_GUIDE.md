@@ -82,6 +82,9 @@
   * The naming logic has been somewhat refactored. Regenerate if needed.
     E.g. the application of '_r' to type names has been changed.
 
+  * Names of unlabeled integer ranges no longer contain sizes, e.g. `uint0_16` (for `0..300`) and `nint0` (for `-10..-5`) are now `uint` and `nint`.
+    Such a name can then collide with another unlabeled element of the same type in the same struct, e.g. in `[0..300, uint]`; add labels if needed.
+
   * Some C types have now lost a level of abstraction, when that abstraction was unneccessary (single member struct).
     In particular, map entries whose key is a literal no longer get a wrapping struct of their own.
     Such members are now declared directly in the parent struct, removing one level of nesting from the access path.
