@@ -1145,6 +1145,67 @@ ZTEST(cbor_encode_test3, test_value_range2)
 }
 
 
+ZTEST(cbor_encode_test3, test_empty_range)
+{
+	const uint8_t exp_payload_empty_range1[] = {LIST(3),
+		0x61, 'a', // "a"
+		0x61, 'b', // "b"
+		0x61, 'c', // "c"
+		END
+	};
+
+	struct EmptyRange input1 = {
+		.aTstr = {.value = "a", .len = 1},
+		.a_choice = EmptyRange_a_aTstr_c,
+		.bTstr = {.value = "b", .len = 1},
+		.b_choice = EmptyRange_b_bTstr_c,
+		.cTstr = {.value = "c", .len = 1},
+		.c_choice = EmptyRange_c_cTstr_c,
+	};
+	struct EmptyRange input2_inv = {
+		.aUint = 3,
+		.a_choice = EmptyRange_a_aUint_c,
+		.bTstr = {.value = "b", .len = 1},
+		.b_choice = EmptyRange_b_bTstr_c,
+		.cTstr = {.value = "c", .len = 1},
+		.c_choice = EmptyRange_c_cTstr_c,
+	};
+	struct EmptyRange input3_inv = {
+		.aTstr = {.value = "a", .len = 1},
+		.a_choice = EmptyRange_a_aTstr_c,
+		.bUint = 5,
+		.b_choice = EmptyRange_b_bUint_c,
+		.cTstr = {.value = "c", .len = 1},
+		.c_choice = EmptyRange_c_cTstr_c,
+	};
+	struct EmptyRange input4_inv = {
+		.aTstr = {.value = "a", .len = 1},
+		.a_choice = EmptyRange_a_aTstr_c,
+		.bTstr = {.value = "b", .len = 1},
+		.b_choice = EmptyRange_b_bTstr_c,
+		.cUint = 0,
+		.c_choice = EmptyRange_c_cUint_c,
+	};
+
+	size_t out_len;
+	uint8_t output[10];
+
+	int ret = cbor_encode_EmptyRange(output, sizeof(output), &input1, &out_len);
+	zassert_equal(ZCBOR_SUCCESS, ret, "%s\n", zcbor_error_str(ret));
+	zassert_equal(sizeof(exp_payload_empty_range1), out_len, NULL);
+	zassert_mem_equal(exp_payload_empty_range1, output, sizeof(exp_payload_empty_range1), NULL);
+
+	ret = cbor_encode_EmptyRange(output, sizeof(output), &input2_inv, &out_len);
+	zassert_equal(ZCBOR_ERR_WRONG_RANGE, ret, "%s\n", zcbor_error_str(ret));
+
+	ret = cbor_encode_EmptyRange(output, sizeof(output), &input3_inv, &out_len);
+	zassert_equal(ZCBOR_ERR_WRONG_RANGE, ret, "%s\n", zcbor_error_str(ret));
+
+	ret = cbor_encode_EmptyRange(output, sizeof(output), &input4_inv, &out_len);
+	zassert_equal(ZCBOR_ERR_WRONG_RANGE, ret, "%s\n", zcbor_error_str(ret));
+}
+
+
 ZTEST(cbor_encode_test3, test_float_range)
 {
 	uint8_t output[35];

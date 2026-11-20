@@ -689,6 +689,7 @@ class CddlParser:
             empty_types = new
         for my_type in my_types:
             my_types[my_type].warn_unreachable_choices(my_type, empty_types)
+            my_types[my_type].warn_empty_range(my_type)
         # All elements share the prototype, so they can reach empty_types through it.
         prototype.empty_types = empty_types
 
@@ -1248,6 +1249,25 @@ class CddlParser:
                 return f"Maximum length: {self.max_size}"
         return None
 
+    def value_range_is_empty(self):
+        """Whether the value bounds of this number exclude every value.
+
+        Such a type is valid, and matches nothing (RFC 8610 2.2.2.1)."""
+        if self.type not in ("INT", "UINT", "NINT", "FLOAT") or self.value is not None:
+            return False
+        min_value, min_inc = self.min_value, self.min_value_inclusive
+        max_value, max_inc = self.max_value, self.max_value_inclusive
+        if self.type != "FLOAT":
+            # Bound the integer by the range of its CBOR type, and make the bounds inclusive.
+            cbor_min = 0 if self.type == "UINT" else -(2**64)
+            cbor_max = -1 if self.type == "NINT" else UINT64_MAX
+            min_value = cbor_min if min_value is None else max(cbor_min, min_value + (not min_inc))
+            max_value = cbor_max if max_value is None else min(cbor_max, max_value - (not max_inc))
+            min_inc = max_inc = True
+        if min_value is None or max_value is None:
+            return False
+        return min_value > max_value or (min_value == max_value and not (min_inc and max_inc))
+
     def match_elem(self, other):
         """Whether this element matches another element for the purposes of .default."""
         self_unp = self.unpack_value(self, ".default")
@@ -1368,13 +1388,7 @@ class CddlParser:
         """
         if new_type not in ["INT", "UINT", "NINT", "FLOAT"]:
             raise ValueError("Only integers (not %s) can have range" % (new_type,))
-        if min_val > max_val:
-            raise CddlParsingError(f"Range has larger min ({min_val}) than max ({max_val})")
-        if min_val == max_val:
-            if not inc_end:
-                raise CddlParsingError(
-                    f"Range with equal min and max must be inclusive (got {max_val}, exclusive)"
-                )
+        if min_val == max_val and inc_end:
             return self.type_and_value(new_type, lambda: min_val)
         self.type = new_type
         self.set_min_value(min_val, True)
@@ -1864,15 +1878,26 @@ class CddlParser:
         if self.type == "UNION":
             alt = next((c for c in self.value[:-1] if c.can_be_empty(empty_types)), None)
             if alt is not None:
-                alt_str = " ".join(alt.cddl_str.split())
-                if len(alt_str) > 50:
-                    alt_str = alt_str[:47] + "..."
                 warnings.warn(
-                    f"{type_name}: the choice alternative '{alt_str}' can match nothing, so the "
-                    "alternatives after it are never matched (CDDL choices are tried in order).",
+                    f"{type_name}: the choice alternative '{alt.short_cddl_str()}' can match nothing, "
+                    "so the alternatives after it are never matched (CDDL choices are tried in order).",
                     CddlWarning,
                 )
         self.recurse(lambda elem: elem.warn_unreachable_choices(type_name, empty_types))
+
+    def warn_empty_range(self, type_name):
+        """Warn about numbers whose value bounds exclude every value. This is recursive."""
+        if self.value_range_is_empty():
+            warnings.warn(
+                f"{type_name}: '{self.short_cddl_str()}' can't match any value (the range is empty).",
+                CddlWarning,
+            )
+        self.recurse(lambda elem: elem.warn_empty_range(type_name))
+
+    def short_cddl_str(self):
+        """The CDDL string of this element on one line, shortened for messages."""
+        cddl_str = " ".join(self.cddl_str.split())
+        return cddl_str if len(cddl_str) <= 50 else cddl_str[:47] + "..."
 
     def post_validate_control_group(self):
         if self.type != "GROUP":
@@ -4093,6 +4118,8 @@ class CodeGenerator(CddlXcoder):
         """Return the code needed to check the size/value bounds of this element."""
         if self.type != "OTHER" and self.value is not None:
             return []
+        if self.value_range_is_empty():
+            return ["(zcbor_error(state, ZCBOR_ERR_WRONG_RANGE), false)"]  # Nothing matches.
 
         range_checks = []
 

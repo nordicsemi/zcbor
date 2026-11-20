@@ -1498,6 +1498,67 @@ ZTEST(cbor_decode_test5, test_value_range2)
 }
 
 
+ZTEST(cbor_decode_test5, test_empty_range)
+{
+	const uint8_t payload_empty_range1[] = {LIST(3),
+		0x61, 'a', // "a"
+		0x61, 'b', // "b"
+		0x61, 'c', // "c"
+		END
+	};
+	const uint8_t payload_empty_range2_inv[] = {LIST(3),
+		0x03, // 3 - no uint matches
+		0x61, 'b', // "b"
+		0x61, 'c', // "c"
+		END
+	};
+	const uint8_t payload_empty_range3_inv[] = {LIST(3),
+		0x61, 'a', // "a"
+		0x05, // 5 - no uint matches
+		0x61, 'c', // "c"
+		END
+	};
+	const uint8_t payload_empty_range4_inv[] = {LIST(3),
+		0x61, 'a', // "a"
+		0x0A, // 10 - no uint matches
+		0x61, 'c', // "c"
+		END
+	};
+	const uint8_t payload_empty_range5_inv[] = {LIST(3),
+		0x61, 'a', // "a"
+		0x61, 'b', // "b"
+		0x00, // 0 - no uint matches
+		END
+	};
+
+	struct EmptyRange output;
+	size_t out_len;
+
+	int ret = cbor_decode_EmptyRange(payload_empty_range1, sizeof(payload_empty_range1),
+					&output, &out_len);
+	zassert_equal(ZCBOR_SUCCESS, ret, "%s\n", zcbor_error_str(ret));
+	zassert_equal(EmptyRange_a_aTstr_c, output.a_choice, NULL);
+	zassert_equal(EmptyRange_b_bTstr_c, output.b_choice, NULL);
+	zassert_equal(EmptyRange_c_cTstr_c, output.c_choice, NULL);
+
+	ret = cbor_decode_EmptyRange(payload_empty_range2_inv, sizeof(payload_empty_range2_inv),
+					&output, &out_len);
+	zassert_not_equal(ZCBOR_SUCCESS, ret, NULL);
+
+	ret = cbor_decode_EmptyRange(payload_empty_range3_inv, sizeof(payload_empty_range3_inv),
+					&output, &out_len);
+	zassert_not_equal(ZCBOR_SUCCESS, ret, NULL);
+
+	ret = cbor_decode_EmptyRange(payload_empty_range4_inv, sizeof(payload_empty_range4_inv),
+					&output, &out_len);
+	zassert_not_equal(ZCBOR_SUCCESS, ret, NULL);
+
+	ret = cbor_decode_EmptyRange(payload_empty_range5_inv, sizeof(payload_empty_range5_inv),
+					&output, &out_len);
+	zassert_not_equal(ZCBOR_SUCCESS, ret, NULL);
+}
+
+
 ZTEST(cbor_decode_test5, test_float_range)
 {
 	const uint8_t payload_range1[] = {LIST(3),
