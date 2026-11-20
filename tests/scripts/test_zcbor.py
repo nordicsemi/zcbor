@@ -11,11 +11,11 @@ from pathlib import Path
 from ecdsa import VerifyingKey
 from hashlib import sha256
 import cbor2
-from sys import exit
+from sys import exit, executable
 from yaml import safe_load, safe_dump
 from tempfile import mkdtemp, NamedTemporaryFile
 from shutil import rmtree
-from os import linesep
+from os import linesep, environ
 import warnings
 
 try:
@@ -930,8 +930,8 @@ class TestEx5InvManifest20(TestEx5InvManifest16):
 
 
 class PopenTest(TestCase):
-    def popen_test(self, args, input="", exp_retcode=0):
-        call0 = Popen(args, stdin=PIPE, stdout=PIPE, stderr=PIPE)
+    def popen_test(self, args, input="", exp_retcode=0, env=None):
+        call0 = Popen(args, stdin=PIPE, stdout=PIPE, stderr=PIPE, env=env)
         stdout0, stderr0 = call0.communicate(input)
         self.assertEqual(exp_retcode, call0.returncode, stderr0.decode("utf-8"))
         return stdout0, stderr0
@@ -1789,6 +1789,63 @@ class TestIntSize(PopenTest, TempdTest):
             for defines_arg in ([], ["--defines"]):
                 for bit_size in (8, 16, 32, 64):
                     self.do_test_int_size(mode, defines_arg, bit_size)
+
+
+class TestBoundsHashSeed(PopenTest):
+    def test_bounds_hash_seed(self):
+        """The value bounds don't depend on the order the control operators are applied in."""
+        cddl = (
+            "a = int .ge 5 .size 2\n"
+            "b = uint .le 5 .size 1\n"
+            "c = (0..10) .size 1\n"
+            "d = int .size 1 .lt 127\n"
+            "e = int .lt 100 .ge -100 .size 1\n"
+            "f = uint .ge 5 .gt 5\n"
+            "g = uint .size 1 .eq 5\n"
+            "h = int .ge 10 .eq 5\n"
+            "i = uint .size 1 .eq 1000\n"
+            "j = uint .le 3 .eq 5\n"
+            "k = int .size 1 .lt 0 .eq -5\n"
+            "l = nint .size 1 .eq -129\n"
+            'm = tstr .size 3 .eq "abc"\n'
+            "n = 5 .le 7 .size 1 .gt 3\n"
+            "o = 1000 .le 3 .size 1\n"
+        )
+        script = (
+            "import sys, zcbor\n"
+            "for line in sys.stdin.read().splitlines():\n"
+            "    try:\n"
+            "        t = zcbor.CddlParser.from_cddl(cddl_string=line).my_types[line[0]]\n"
+            "        print(line[0], t.value, t.min_value, t.min_value_inclusive, t.max_value,"
+            " t.max_value_inclusive)\n"
+            "    except zcbor.CddlParsingError as e:\n"
+            "        print(line[0], e)\n"
+        )
+        expected = [
+            "a None 5 True 32767 True",
+            "b None None True 5 True",
+            "c None 0 True 10 True",
+            "d None -128 True 127 False",
+            "e None -100 True 100 False",
+            "f None 5 False None True",
+            "g 5 5 True 5 True",
+            "h .eq value 5 doesn't satisfy .ge 10. Minimum value: 10.",
+            "i .eq value 1000 doesn't satisfy .size 1. Maximum value: 255.",
+            "j .eq value 5 doesn't satisfy .le 3. Maximum value: 3.",
+            "k -5 None True None True",
+            "l .eq value -129 doesn't satisfy .size 1. Minimum value: -128.",
+            "m abc None True None True",
+            "n 5 5 True 5 True",
+            "o Value 1000 doesn't satisfy .size 1. Maximum value: 255.",
+        ]
+        # The control operators were once applied in set order, which depends on the hash seed.
+        for seed in range(10):
+            stdout, _ = self.popen_test(
+                [executable, "-c", script],
+                cddl.encode("utf-8"),
+                env={**environ, "PYTHONHASHSEED": str(seed)},
+            )
+            self.assertEqual(expected, stdout.decode("utf-8").splitlines(), f"seed {seed}")
 
 
 class TestCborIntRange(PopenTest, TempdTest):
@@ -2830,6 +2887,20 @@ class TestUnicodeEscape(TestCase):
                 with self.assertRaises(zcbor.CddlValidationError):
                     cddl_res.my_types["foo"].validate_obj(invalid)
 
+    def test_escaped_backslash_size(self):
+        """.size counts an escaped backslash in a known string as one byte."""
+        bs = "\\"
+        for cddl, valid, invalid in (
+            (r'foo = "\\n" .size 2', bs + "n", "\n"),
+            (r'foo = tstr .size 2 .eq "\\n"', bs + "n", "\n"),
+            (r'foo = "a\\b" .size 3', "a" + bs + "b", "a\b"),
+        ):
+            with self.subTest(cddl=cddl):
+                cddl_res = zcbor.DataTranslator.from_cddl(cddl_string=cddl, default_max_qty=1)
+                cddl_res.my_types["foo"].validate_obj(valid)
+                with self.assertRaises(zcbor.CddlValidationError):
+                    cddl_res.my_types["foo"].validate_obj(invalid)
+
 
 class TestFuncPointer(PopenTest, TempdTest):
     def test_func_pointer(self):
@@ -3498,6 +3569,73 @@ class TestParsingErrors(TestCase):
         else:
             self.assertRaises(zcbor.CddlParsingError, cp_from_cddl, invalid_cddl)
 
+    def test_known_value_outside_bounds(self):
+        self.cddl_parsing_error_test(
+            "foo = (0..10) .eq 15",
+            "foo = (0..10) .eq 10",
+            r"^\.eq value 15 doesn't satisfy 0\.\.10\. Maximum value: 10\.",
+        )
+        self.cddl_parsing_error_test(
+            "foo = (0...10) .eq 10",
+            "foo = (0...10) .eq 9",
+            r"^\.eq value 10 doesn't satisfy 0\.\.\.10\. Maximum value: 10 \(exclusive\)\.",
+        )
+        self.cddl_parsing_error_test(
+            "foo = (-10..-5) .eq -3",
+            "foo = (-10..-5) .eq -5",
+            r"^\.eq value -3 doesn't satisfy -10\.\.-5\. Maximum value: -5\.",
+        )
+        self.cddl_parsing_error_test(
+            "foo = (uint .size 1) .eq 1000",
+            "foo = (uint .size 2) .eq 1000",
+            r"\.eq value 1000 doesn't satisfy \.size 1\. Maximum value: 255\.",
+        )
+        self.cddl_parsing_error_test(
+            'foo = tstr .size (2..3) .eq "a"',
+            'foo = tstr .size (1..3) .eq "a"',
+            r"\.eq value a doesn't satisfy \.size \(2\.\.3\)\. Minimum length: 2\.",
+        )
+        self.cddl_parsing_error_test(
+            'foo = tstr .size 4 .eq "abc"',
+            'foo = tstr .size 3 .eq "abc"',
+            r"\.eq value abc doesn't satisfy \.size 4\. Minimum length: 4\.",
+        )
+        self.cddl_parsing_error_test(
+            "foo = float .lt 3.14 .eq 3.14",
+            "foo = float .le 3.14 .eq 3.14",
+            r"\.eq value 3\.14 doesn't satisfy \.lt 3\.14\. Maximum value: 3\.14 \(exclusive\)\.",
+        )
+        self.cddl_parsing_error_test(
+            "foo = 1000 .size 1",
+            "foo = 1000 .size 2",
+            r"^Value 1000 doesn't satisfy \.size 1\. Maximum value: 255\.",
+        )
+        self.cddl_parsing_error_test(
+            "foo = -129 .size 1",
+            "foo = -128 .size 1",
+            r"^Value -129 doesn't satisfy \.size 1\. Minimum value: -128\.",
+        )
+        self.cddl_parsing_error_test(
+            "foo = 5 .le 3",
+            "foo = 5 .le 5",
+            r"^Value 5 doesn't satisfy \.le 3\. Maximum value: 3\.",
+        )
+        self.cddl_parsing_error_test(
+            "foo = 1 .gt 1",
+            "foo = 1 .ge 1",
+            r"^Value 1 doesn't satisfy \.gt 1\. Minimum value: 1 \(exclusive\)\.",
+        )
+        self.cddl_parsing_error_test(
+            'foo = "abc" .size 4',
+            'foo = "abc" .size 3',
+            r"^Value abc doesn't satisfy \.size 4\. Minimum length: 4\.",
+        )
+        self.cddl_parsing_error_test(
+            "foo = 3.14 .lt 3.14",
+            "foo = 3.14 .le 3.14",
+            r"^Value 3\.14 doesn't satisfy \.lt 3\.14\. Maximum value: 3\.14 \(exclusive\)\.",
+        )
+
     def test_invalid_op(self):
         self.cddl_parsing_error_test(
             "foo = int .bar 1234", "foo = int .lt 1234", r"Invalid control operator: '\.bar'"
@@ -3615,6 +3753,8 @@ class TestParsingErrors(TestCase):
         )
 
     def test_invalid_inequality(self):
+        outside = {".lt": 1, ".gt": 1, ".ge": 2, ".le": 0}
+        inside = {".lt": 2, ".gt": 0, ".ge": 1, ".le": 1}
         for ctrl_op in (".lt", ".gt", ".ge", ".le"):
             self.cddl_parsing_error_test(
                 f"foo = bool {ctrl_op} 1",
@@ -3627,9 +3767,9 @@ class TestParsingErrors(TestCase):
                 r"Inequality value must be applied to a number, got LIST",
             )
             self.cddl_parsing_error_test(
-                f"foo = 1 {ctrl_op} 1",
-                f"foo = int {ctrl_op} 1",
-                r"Inequality value is not needed when value is known: 1",
+                f"foo = 1 {ctrl_op} {outside[ctrl_op]}",
+                f"foo = 1 {ctrl_op} {inside[ctrl_op]}",
+                rf"Value 1 doesn't satisfy \{ctrl_op} {outside[ctrl_op]}\.",
             )
             self.cddl_parsing_error_test(
                 f"foo = int {ctrl_op} 2.0",
@@ -3724,6 +3864,68 @@ class OtherTests(TestCase):
         self.assertEqual(50, parsed.max_size)
         self.assertEqual("LIST", parsed.cbor.type)
         self.assertEqual(2, len(parsed.cbor.value))
+
+    def test_known_value_with_size_and_bounds(self):
+        """.size and bounds only check a known value, so the type is the same as without."""
+        attrs = ("type", "value", "min_value", "max_value", "size", "min_size", "max_size")
+        for cddl, plain in (
+            ("uint .size 1 .eq 5", "uint .eq 5"),
+            ("(uint .size 1) .eq 5", "uint .eq 5"),
+            ("uint .ge 5 .le 5 .eq 5", "uint .eq 5"),
+            ("int .size 1 .eq -5", "int .eq -5"),
+            ("nint .size 1 .gt -6 .eq -5", "nint .eq -5"),
+            ('tstr .size (1..3) .eq "abc"', 'tstr .eq "abc"'),
+            ("5 .size 1", "5"),
+            ("-5 .size 1", "-5"),
+            ("(5..5) .size 1", "5"),
+            ("5 .size 1 .ge 3 .lt 6", "5"),
+            ('"abc" .size 3', '"abc"'),
+            ("'abc' .size 3", "'abc'"),
+            ("5 .ge 3", "5"),
+            ("-5 .gt -6 .le -5", "-5"),
+            ("3.14 .le 4.0", "3.14"),
+            ("3.14 .size 4 .gt 3.0", "3.14 .size 4"),
+        ):
+            parsed = cp_from_cddl(f"foo = {cddl}").my_types["foo"]
+            exp = cp_from_cddl(f"foo = {plain}").my_types["foo"]
+            self.assertEqual([getattr(exp, a) for a in attrs], [getattr(parsed, a) for a in attrs], cddl)
+            self.assertEqual(exp.modifiers.keys(), parsed.modifiers.keys(), cddl)
+
+    def test_known_value_with_size_as_value(self):
+        """A known value with .size can be used where a plain value is needed."""
+        for cddl in (
+            "foo = uint .eq bar\nbar = 5 .size 1",
+            "bar = 5 .size 1\nfoo = uint .eq bar",
+            "foo = uint .eq (5 .size 1)",
+        ):
+            self.assertEqual(5, cp_from_cddl(cddl).my_types["foo"].value, cddl)
+        for cddl in (
+            "foo = [? a: (5 .size 1 / 6) .default 5]",
+            "foo = [? a: (bar / 6) .default 5]\nbar = 5 .ge 1",
+        ):
+            union = cp_from_cddl(cddl).my_types["foo"].value[0]
+            self.assertIs(union.value[0], union.default, cddl)
+
+    def test_known_value_with_size_code(self):
+        """A known value with .size generates the same code as without."""
+
+        def render(cddl):
+            code = []
+            for mode in ("decode", "encode"):
+                res = zcbor.CodeGenerator.from_cddl(
+                    cddl_string=cddl, mode=mode, entry_type_names=["test"]
+                )
+                renderer = zcbor.CodeRenderer(entry_types={mode: [res.my_types["test"]]}, modes=[mode])
+                code += [renderer.render_c_file("x.h", mode), renderer.render_type_file("X", [mode])]
+            return code
+
+        for cddl, plain in (
+            ("[uint .size 1 .eq 5]", "[uint .eq 5]"),
+            ("[5 .size 1]", "[5]"),
+            ("[? a: (5 .size 1 / 6) .default 5]", "[? a: (5 / 6) .default 5]"),
+            ('[tstr .size 3 .eq "abc"]', '[tstr .eq "abc"]'),
+        ):
+            self.assertEqual(render(f"test = {plain}"), render(f"test = {cddl}"), cddl)
 
     def test_ctrl_ops2(self):
         parsed = cp_from_cddl("foo = uint .size 2..4 .gt 3 .le 1000000").my_types["foo"]

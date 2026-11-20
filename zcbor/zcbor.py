@@ -572,6 +572,9 @@ class CddlParser:
         # A list of modifiers of any kind to this element.
         # (size, value, range, quantifier, control operator etc.)
         self.modifiers = dict()
+        # Whether process_modifiers() has run (it can run early, when another element needs this
+        # element's value).
+        self.modifiers_processed = False
         self.match_str = ""
         # The CDDL string this element was parsed from. Only used in messages.
         self.cddl_str = ""
@@ -879,14 +882,15 @@ class CddlParser:
             reprstr += " cbor: " + repr(self.cbor)
         return reprstr.replace("\n", "\n    ")
 
+    def has_known_value(self):
+        """Whether this element's value is known, from a literal or .eq."""
+        return self.type in self.eq_types and self.value is not None
+
     def is_unambiguous_value(self):
         """Whether this element is a non-compound value that can be known a priori."""
         return (
             self.type in ["NIL", "UNDEF", "ANY"]
-            or (
-                self.type in ["INT", "NINT", "UINT", "FLOAT", "BSTR", "TSTR", "BOOL"]
-                and self.value is not None
-            )
+            or self.has_known_value()
             or (self.type == "OTHER" and self.my_types[self.value].is_unambiguous())
         )
 
@@ -1011,6 +1015,9 @@ class CddlParser:
                 already_unpacked.add(id(value))
                 if type_name is not None:
                     type_names.append(type_name)
+            # The value's modifiers must be processed before the check, e.g. so that 5 .size 1 is
+            # just 5.
+            value.process_modifiers()
             if check:
                 check(value)
         except CddlParsingError as e:
@@ -1061,13 +1068,21 @@ class CddlParser:
         self.type_and_range(new_type, minv, maxv, inc_end)
 
     def set_min_value(self, min_value, inclusive):
-        if self.min_value is not None and self.min_value >= min_value:
+        """Set self.min_value, unless the current minimum is tighter."""
+        if self.min_value is not None and (
+            self.min_value > min_value
+            or (self.min_value == min_value and (inclusive or not self.min_value_inclusive))
+        ):
             return
         self.min_value = min_value
         self.min_value_inclusive = inclusive
 
     def set_max_value(self, max_value, inclusive):
-        if self.max_value is not None and self.max_value <= max_value:
+        """Set self.max_value, unless the current maximum is tighter."""
+        if self.max_value is not None and (
+            self.max_value < max_value
+            or (self.max_value == max_value and (inclusive or not self.max_value_inclusive))
+        ):
             return
         self.max_value = max_value
         self.max_value_inclusive = inclusive
@@ -1078,8 +1093,6 @@ class CddlParser:
         and check that it is valid and compatible with the current element."""
         if self.type not in ("FLOAT", "INT", "UINT", "NINT"):
             raise CddlParsingError(f"Inequality value must be applied to a number, got {self.type}")
-        if self.value is not None:
-            raise CddlParsingError(f"Inequality value is not needed when value is known: {self.value}.")
 
         ineq = self.extract_unambiguous_val(
             obj, "Inequality value", valid_types=("FLOAT", "UINT", "NINT")
@@ -1165,7 +1178,7 @@ class CddlParser:
                 self.set_min_value(value, True)
                 self.set_max_value(value, True)
         if self.type == "NINT":
-            self.max_value = -1
+            self.set_max_value(-1, True)
 
     eq_types = ("INT", "UINT", "NINT", "BSTR", "TSTR", "FLOAT", "BOOL")
     default_types = eq_types + ("UNION",)
@@ -1182,6 +1195,37 @@ class CddlParser:
                     f"Type of .eq value does not match type of element. ({self.type} != {value.type})"
                 )
         self.set_value(lambda: value.value)
+
+    def check_known_value(self, mod):
+        """Check that the known value (literal or .eq) is within the bounds, after applying mod."""
+        error = self.bounds_error(self.resolved_value)
+        if error is not None:
+            name = ".eq value" if ".eq" in self.modifiers else "Value"
+            constraint = self.modifiers[mod]
+            constraint = constraint if mod == "range" else f"{mod} {constraint.cddl_str}"
+            raise CddlParsingError(f"{name} {self.value} doesn't satisfy {constraint}. {error}.")
+
+    def bounds_error(self, value):
+        """Return a message if value is outside this element's value or length bounds, else None."""
+        if self.type in ["UINT", "INT", "NINT", "FLOAT"]:
+            if self.min_value is not None and not (
+                value >= self.min_value if self.min_value_inclusive else value > self.min_value
+            ):
+                return f"Minimum value: {self.min_value}" + (
+                    "" if self.min_value_inclusive else " (exclusive)"
+                )
+            if self.max_value is not None and not (
+                value <= self.max_value if self.max_value_inclusive else value < self.max_value
+            ):
+                return f"Maximum value: {self.max_value}" + (
+                    "" if self.max_value_inclusive else " (exclusive)"
+                )
+        if self.type in ["TSTR", "BSTR"]:
+            if self.min_size is not None and len(value) < self.min_size:
+                return f"Minimum length: {self.min_size}"
+            if self.max_size is not None and len(value) > self.max_size:
+                return f"Maximum length: {self.max_size}"
+        return None
 
     def match_elem(self, other):
         """Whether this element matches another element for the purposes of .default."""
@@ -1244,12 +1288,56 @@ class CddlParser:
         ".cborseq": lambda m_self, v: m_self.set_cborseq(v),
         ".bits": lambda m_self, v: m_self.set_bits(v),
     }
-    deferred_mod_processors = {".gt", ".ge", ".lt", ".le", ".size", ".eq", ".default"}
+    # In the order they are applied. .eq comes first, so that the value is known when .size and the
+    # bounds are applied. Then .size, so that the other bounds can tighten it.
+    deferred_mod_processors = (".eq", ".size", ".gt", ".ge", ".lt", ".le", ".default")
+    # The attributes that .size and the bounds set.
+    bounds_attrs = (
+        "size",
+        "min_size",
+        "max_size",
+        "min_value",
+        "min_value_inclusive",
+        "max_value",
+        "max_value_inclusive",
+    )
 
     def process_modifiers(self):
-        """Process the modifiers of this element, applying their effects to the element."""
-        for mod in set(self.deferred_mod_processors) & set(self.modifiers):
+        """Process the modifiers of this element, applying their effects to the element.
+
+        For a known value (literal or .eq), .size and the bounds only check the value, and are then
+        dropped, so that e.g. 5 .size 1 is the same as 5.
+        """
+        if self.modifiers_processed:
+            return
+        self.modifiers_processed = True
+        checks = []
+        for mod in self.deferred_mod_processors:
+            if mod not in self.modifiers:
+                continue
+            # With a known value, .size and the bounds aren't needed: they are only checked
+            # against the value and then dropped. A float's .size is its precision, so it's kept.
+            is_check = (
+                self.has_known_value()
+                and mod in (".size", ".gt", ".ge", ".lt", ".le")
+                and not (mod == ".size" and self.type == "FLOAT")
+            )
+            if is_check and not checks:
+                # The bounds are saved before the first check and restored after the last one, so
+                # the checks don't narrow them. .eq and a float's .size, whose effects are kept,
+                # always come before the first check (see deferred_mod_processors).
+                bounds_before_checks = {attr: getattr(self, attr) for attr in self.bounds_attrs}
             self.mod_processors[mod](self, self.modifiers[mod])
+            if is_check:
+                self.check_known_value(mod)
+                checks.append(mod)
+            elif mod == ".eq" and "range" in self.modifiers:
+                self.check_known_value("range")  # The range is applied when parsing.
+        if checks:
+            for attr, val in bounds_before_checks.items():
+                setattr(self, attr, val)
+            for mod in checks:
+                del self.modifiers[mod]
 
         self.recurse(self.__class__.process_modifiers, with_default=True)
 
@@ -1270,7 +1358,7 @@ class CddlParser:
         self.type = new_type
         self.set_min_value(min_val, True)
         self.set_max_value(max_val, inc_end)
-        self.add_modifier("range", f"{min_val}..{max_val}")
+        self.add_modifier("range", f"{min_val}{'..' if inc_end else '...'}{max_val}")
 
     def float_with_size(self, float_variant):
         """Set the type and size or size range of a float ("floatX" or "floatX-Y") element"""
@@ -1325,8 +1413,6 @@ class CddlParser:
     def enforce_sizeable(self):
         if self.type not in ["BSTR", "TSTR", "INT", "UINT", "NINT", "FLOAT"]:
             raise CddlParsingError(".size cannot be applied to %s" % self.type)
-        if self.value is not None and self.type != "FLOAT":
-            raise CddlParsingError(f"Size is not needed when value is known: {self.value}.")
 
     def set_size(self, size):
         """Set the self.size of this element.
@@ -1336,16 +1422,23 @@ class CddlParser:
         self.enforce_sizeable()
         self.check_size(size)
         if self.type in ["INT", "UINT", "NINT"]:
-            value = 256**size
-            if self.type == "INT":
-                self.max_value = int((value >> 1) - 1)
-            if self.type == "UINT":
-                self.max_value = int(value - 1)
-            if self.type in ["INT", "NINT"]:
-                self.min_value = int(-1 * (value >> 1))
+            self.set_int_size_bounds(size)
         elif self.type in ["BSTR", "TSTR", "FLOAT"]:
             self.set_size_range(size, size)
         self.size = size
+
+    def set_int_size_bounds(self, size):
+        """Limit the value of this integer to fit in size bytes.
+
+        For INT and NINT, this is the range of the C integer type of that size.
+        """
+        value = 256**size
+        if self.type == "INT":
+            self.set_max_value((value >> 1) - 1, True)
+        if self.type == "UINT":
+            self.set_max_value(value - 1, True)
+        if self.type in ["INT", "NINT"]:
+            self.set_min_value(-(value >> 1), True)
 
     def set_size_range(self, min_size, max_size_in, inc_end=True):
         """Set the self.minValue and self.max_value or self.min_size and self.max_size of this
@@ -2149,26 +2242,12 @@ class DataTranslator(CddlXcoder):
                 value == obj,
                 lambda: f"{obj} should have value {value} according to {self.var_name()}",
             )
-        if self.type in ["UINT", "INT", "NINT", "FLOAT"]:
-            if self.min_value is not None:
-                res = obj >= self.min_value if self.min_value_inclusive else obj > self.min_value
-                self._decode_assert(res, lambda: "Minimum value: " + str(self.min_value))
-            if self.max_value is not None:
-                res = obj <= self.max_value if self.max_value_inclusive else obj < self.max_value
-                self._decode_assert(res, lambda: "Maximum value: " + str(self.max_value))
+        error = self.bounds_error(obj)
+        self._decode_assert(error is None, lambda: error)
         if self.type == "UINT":
             if self.bits:
                 mask = sum(((1 << b.value) for b in self.my_control_groups[self.bits.value].value))
                 self._decode_assert(not (obj & ~mask), lambda: "Allowed bitmask: " + bin(mask))
-        if self.type in ["TSTR", "BSTR"]:
-            if self.min_size is not None:
-                self._decode_assert(
-                    len(obj) >= self.min_size, lambda: "Minimum length: " + str(self.min_size)
-                )
-            if self.max_size is not None:
-                self._decode_assert(
-                    len(obj) <= self.max_size, lambda: "Maximum length: " + str(self.max_size)
-                )
 
     def _check_key(self, obj):
         """Check that the object is not a KeyTuple, which would mean it's not properly processed."""
