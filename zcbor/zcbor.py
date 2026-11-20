@@ -2963,7 +2963,7 @@ class CodeGenerator(CddlXcoder):
             False
             or self.reduced_key_var_condition()
             or self.cbor_var_condition()
-            or (self.tags and self in self.my_types.values())
+            or ((self.tags or self.cbor_bstr_condition()) and self in self.my_types.values())
             # References call the type's function, so a quantified type needs one, also
             # when it has no typedef (is_unambiguous()).
             or (self.multi_var_condition() and self in self.my_types.values())

@@ -2345,6 +2345,31 @@ ZTEST(cbor_decode_test5, test_cbor_bstr_no_var_quant)
 }
 
 
+/* The contents of named bstr .cbor nil/any types must be checked too. */
+ZTEST(cbor_decode_test5, test_cbor_named_no_var)
+{
+	uint8_t payload1[] = {LIST(3), 0x41, 0xF6, 0x41, 0x01, 0x42, 0x61, 'a', END};
+	uint8_t payload2_inv[] = {LIST(1), 0x41, 0xF5, END};
+	uint8_t payload3_inv[] = {LIST(2), 0x41, 0xF6, 0x42, 0x01, 0x02, END};
+	struct CborNamedNoVar result;
+	size_t num_decode;
+	int res;
+
+	res = cbor_decode_CborNamedNoVar(payload1, sizeof(payload1), &result, &num_decode);
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(payload1), num_decode);
+	zassert_equal(&payload1[2], result.CborNilType_m.value);
+	zassert_equal(2, result.CborAnyType_m_count);
+	zassert_equal(&payload1[6], result.CborAnyType_m[1].value);
+	zassert_equal(2, result.CborAnyType_m[1].len);
+
+	res = cbor_decode_CborNamedNoVar(payload2_inv, sizeof(payload2_inv), &result, &num_decode);
+	zassert_equal(ZCBOR_ERR_WRONG_VALUE, res, "%s\n", zcbor_error_str(res));
+	res = cbor_decode_CborNamedNoVar(payload3_inv, sizeof(payload3_inv), &result, &num_decode);
+	zassert_equal(ARR_ERR1, res, "%s\n", zcbor_error_str(res));
+}
+
+
 ZTEST(cbor_decode_test5, test_map_length)
 {
 	uint8_t map_length_payload1[] = {MAP(2),

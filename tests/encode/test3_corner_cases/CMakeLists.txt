@@ -57,6 +57,7 @@ set(py_command
   CborQuantNil
   CborQuantUndef
   CborQuantAny
+  CborNamedNoVar
   CborEntrySize
   CborEntryAliases
   MapLength

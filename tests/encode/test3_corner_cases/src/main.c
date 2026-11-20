@@ -1667,6 +1667,23 @@ ZTEST(cbor_encode_test3, test_cbor_bstr_no_var_quant)
 }
 
 
+/* Named bstr .cbor nil/any types: the contents are encoded when no value is given. */
+ZTEST(cbor_encode_test3, test_cbor_named_no_var)
+{
+	uint8_t exp_payload[] = {LIST(3), 0x41, 0xF6, 0x41, 0xF6, 0x42, 0x61, 'a', END};
+	struct CborNamedNoVar input = {.CborAnyType_m_count = 2,
+		.CborAnyType_m = {{0}, {.value = &exp_payload[6], .len = 2}}};
+	uint8_t output[16];
+	size_t num_encode;
+
+	int res = cbor_encode_CborNamedNoVar(output, sizeof(output), &input, &num_encode);
+
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(exp_payload), num_encode);
+	zassert_mem_equal(exp_payload, output, num_encode);
+}
+
+
 /* The contents of a bstr .cbor of an entry type are not encoded, so the size is checked on
  * the given bstr. */
 ZTEST(cbor_encode_test3, test_cbor_entry_size)
