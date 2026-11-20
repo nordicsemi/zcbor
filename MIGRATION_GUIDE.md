@@ -72,6 +72,12 @@
     Data without the element (`_present` false, or `_count` 0 when encoding) is encoded as before, so it still decodes.
     Regenerate the code on both ends together.
 
+  * The contents of a `bstr .cbor` of a tagged entry type, e.g. `bstr .cbor #6.5(Foo)` with `Foo` an entry type, are now decoded and encoded like other contents, so the tag is checked.
+    Previously, only the bstr was decoded and encoded, as for `bstr .cbor Foo`, and the tag wasn't checked.
+    The struct can get a `_cbor` member for the contents. When encoding, a bstr given in the bstr member is still used as is.
+    If `Foo` contains itself through such a `bstr .cbor`, code generation now fails.
+    To leave the contents undecoded, define `Foo_Tagged = #6.5(Foo)`, make it an entry type too, and use `bstr .cbor Foo_Tagged`.
+
   * A quantified group whose only member is quantified, e.g. `[? (2*3 uint)]`, is no longer flattened into its member with a combined count when that would allow counts the CDDL doesn't.
     The group now keeps its own level in the generated struct.
 
