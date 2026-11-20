@@ -262,6 +262,17 @@ CborEntrySize = [
 	req: bstr .cbor SingleInt2 .size 1..2,
 ]
 
+; .cbor of an alias of an entry type: the contents are not encoded/decoded either. With a tag,
+; the contents are more than the entry type, so they are encoded/decoded, and the tag is checked.
+CborEntryAlias = SingleInt2
+CborEntryTagged = #6.18(SingleInt2)
+CborEntryAliases = [
+	alias: bstr .cbor CborEntryAlias,
+	tagged_alias: + bstr .cbor CborEntryTagged,
+	tagged: bstr .cbor #6.19(SingleInt2),
+	alias_tagged: bstr .cbor #6.20(CborEntryAlias),
+]
+
 
 result_code = int
 mac_address = bstr .size 6

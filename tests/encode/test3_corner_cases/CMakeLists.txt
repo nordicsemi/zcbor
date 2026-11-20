@@ -55,6 +55,7 @@ set(py_command
   CborNestedAny
   CborSeqAny
   CborEntrySize
+  CborEntryAliases
   MapLength
   UnionInt2
   UnionIntOpt1

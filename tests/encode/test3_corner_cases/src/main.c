@@ -1675,6 +1675,29 @@ ZTEST(cbor_encode_test3, test_cbor_entry_size)
 }
 
 
+ZTEST(cbor_encode_test3, test_cbor_entry_aliases)
+{
+	uint8_t exp_payload[] = {LIST(5), 0x41, 0x05, 0x42, 0xD2, 0x06, 0x42, 0xD2, 0x07,
+		0x42, 0xD3, 0x08, 0x42, 0xD4, 0x09, END};
+	uint8_t alias_payload[] = {0x05};
+	struct CborEntryAliases input = {
+		.alias = {.value = alias_payload, .len = 1},
+		.tagged_alias = {{.tagged_alias_cbor = 6}, {.tagged_alias_cbor = 7}},
+		.tagged_alias_count = 2,
+		.tagged_cbor = 8,
+		.alias_tagged_cbor = 9,
+	};
+	uint8_t output[20];
+	size_t num_encode;
+
+	int res = cbor_encode_CborEntryAliases(output, sizeof(output), &input, &num_encode);
+
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(exp_payload), num_encode);
+	zassert_mem_equal(exp_payload, output, num_encode);
+}
+
+
 ZTEST(cbor_encode_test3, test_map_length)
 {
 	uint8_t exp_map_length_payload1[] = {MAP(2),

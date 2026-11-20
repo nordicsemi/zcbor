@@ -2261,6 +2261,45 @@ ZTEST(cbor_decode_test5, test_cbor_bstr_no_var)
 }
 
 
+/* The contents of a bstr .cbor of an alias of an entry type are not decoded, unless there is a
+ * tag. */
+ZTEST(cbor_decode_test5, test_cbor_entry_aliases)
+{
+	uint8_t payload[] = {LIST(5), 0x41, 0x05, 0x42, 0xD2, 0x06, 0x42, 0xD2, 0x07,
+		0x42, 0xD3, 0x08, 0x42, 0xD4, 0x09, END};
+	uint8_t payload_inv1[] = {LIST(5), 0x41, 0x05, 0x42, 0xD5, 0x06, 0x42, 0xD2, 0x07,
+		0x42, 0xD3, 0x08, 0x42, 0xD4, 0x09, END};
+	uint8_t payload_inv2[] = {LIST(5), 0x41, 0x05, 0x42, 0xD2, 0x06, 0x42, 0xD2, 0x07,
+		0x42, 0xD5, 0x08, 0x42, 0xD4, 0x09, END};
+	uint8_t payload_inv3[] = {LIST(5), 0x41, 0x05, 0x42, 0xD2, 0x06, 0x42, 0xD2, 0x07,
+		0x42, 0xD3, 0x08, 0x42, 0xD5, 0x09, END};
+	struct CborEntryAliases result;
+	size_t num_decode;
+
+	int res = cbor_decode_CborEntryAliases(payload, sizeof(payload), &result, &num_decode);
+
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(payload), num_decode);
+	zassert_equal(&payload[2], result.alias.value);
+	zassert_equal(2, result.tagged_alias_count);
+	zassert_equal(&payload[4], result.tagged_alias[0].tagged_alias.value);
+	zassert_equal(6, result.tagged_alias[0].tagged_alias_cbor);
+	zassert_equal(&payload[7], result.tagged_alias[1].tagged_alias.value);
+	zassert_equal(2, result.tagged_alias[1].tagged_alias.len);
+	zassert_equal(7, result.tagged_alias[1].tagged_alias_cbor);
+	zassert_equal(8, result.tagged_cbor);
+	zassert_equal(9, result.alias_tagged_cbor);
+
+	/* Wrong tags. */
+	res = cbor_decode_CborEntryAliases(payload_inv1, sizeof(payload_inv1), &result, &num_decode);
+	zassert_equal(ZCBOR_ERR_ITERATIONS, res, "%s\n", zcbor_error_str(res));
+	res = cbor_decode_CborEntryAliases(payload_inv2, sizeof(payload_inv2), &result, &num_decode);
+	zassert_equal(ZCBOR_ERR_WRONG_VALUE, res, "%s\n", zcbor_error_str(res));
+	res = cbor_decode_CborEntryAliases(payload_inv3, sizeof(payload_inv3), &result, &num_decode);
+	zassert_equal(ZCBOR_ERR_WRONG_VALUE, res, "%s\n", zcbor_error_str(res));
+}
+
+
 ZTEST(cbor_decode_test5, test_map_length)
 {
 	uint8_t map_length_payload1[] = {MAP(2),

@@ -3112,17 +3112,30 @@ class CodeGenerator(CddlXcoder):
         return self.all_children_disambiguated(0, INT32_MAX)
 
     def is_entry_type(self):
-        """Whether this element (an OTHER) refers to an entry type."""
-        return (self.type == "OTHER") and (self.value in self.entry_type_names)
+        """Whether this element (an OTHER) refers to an entry type, directly or via aliases.
+
+        A modifier (e.g. a tag) on this element or on an alias means it's not exactly the entry
+        type."""
+        return (
+            (self.type == "OTHER")
+            and (self.modifiers.keys() <= {"value"})
+            and (self.value in self.entry_type_names or self.my_types[self.value].is_entry_type())
+        )
 
     def is_cbor(self):
         """Whether to include a "cbor" variable for this element."""
-        res = (
-            (self.full_type_name() is not None)
-            and not self.is_entry_type()
-            and ((self.type != "OTHER") or self.my_types[self.value].is_cbor())
+        res = (self.full_type_name() is not None) and (
+            (self.type != "OTHER") or self.my_types[self.value].is_cbor()
         )
         return res
+
+    def cbor_var_condition(self):
+        """Whether to include a "cbor" variable for this element.
+
+        Not when the contents are an entry type, since they are not encoded/decoded. That is only
+        checked here, at the top of the contents: an entry type deeper down, e.g. behind a tag, is
+        encoded/decoded into the variable."""
+        return self.cbor_bstr_condition() and self.cbor.is_cbor()
 
     def init_kwargs(self):
         """Override the init_kwargs() function."""
@@ -4946,10 +4959,10 @@ running the script. The c file contains all the code for decoding and validating
 the types in the CDDL input file. All types are validated as they are xcoded.
 
 Where a `bstr .cbor <Type>` is specified in the CDDL, AND the Type is an entry
-type, the xcoder will not xcode the string, only provide a pointer into the
-payload buffer. This is useful to reduce the size of typedefs, or to break up
-decoding. Using this mechanism is necessary when the CDDL contains self-
-referencing types, since the C type cannot be self referencing.
+type (or an alias of one), the xcoder will not xcode the string, only provide a
+pointer into the payload buffer. This is useful to reduce the size of typedefs,
+or to break up decoding. Using this mechanism is necessary when the CDDL
+contains self-referencing types, since the C type cannot be self referencing.
 
 This script requires 'regex' for lookaround functionality not present in 're'.""",
         formatter_class=RawDescriptionHelpFormatter,
