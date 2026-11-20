@@ -2986,6 +2986,7 @@ class CodeGenerator(CddlXcoder):
                 self.multi_var_condition()
                 and (
                     self.self_repeated_multi_var_condition()
+                    or self.cbor_bstr_condition()
                     or self.range_check_condition()
                     or bool(self.tags)
                 )

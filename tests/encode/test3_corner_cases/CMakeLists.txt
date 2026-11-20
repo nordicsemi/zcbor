@@ -54,6 +54,9 @@ set(py_command
   CborNilUndef
   CborNestedAny
   CborSeqAny
+  CborQuantNil
+  CborQuantUndef
+  CborQuantAny
   CborEntrySize
   CborEntryAliases
   MapLength

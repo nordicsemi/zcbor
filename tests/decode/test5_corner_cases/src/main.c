@@ -2300,6 +2300,51 @@ ZTEST(cbor_decode_test5, test_cbor_entry_aliases)
 }
 
 
+/* The contents of quantified bstr .cbor nil/undefined/any must be checked too. */
+ZTEST(cbor_decode_test5, test_cbor_bstr_no_var_quant)
+{
+	uint8_t nil_payload1[] = {LIST(2), 0x41, 0xF6, 0x41, 0xF6, END};
+	uint8_t nil_payload2_inv[] = {LIST(2), 0x41, 0xF6, 0x41, 0xF5, END};
+	uint8_t undef_payload1[] = {LIST(1), 0x41, 0xF7, END};
+	uint8_t undef_payload2_inv[] = {LIST(1), 0x41, 0xF6, END};
+	uint8_t any_payload1[] = {LIST(2), 0x41, 0x01, 0x42, 0x61, 'a', END};
+	uint8_t any_payload2_inv[] = {LIST(1), 0x42, 0x01, 0x02, END};
+
+	struct CborQuantNil nil_result;
+	struct CborQuantUndef undef_result;
+	struct CborQuantAny any_result;
+	size_t num_decode;
+	int res;
+
+	res = cbor_decode_CborQuantNil(nil_payload1, sizeof(nil_payload1), &nil_result, &num_decode);
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(nil_payload1), num_decode);
+	zassert_equal(2, nil_result.bstr_count);
+	zassert_equal(&nil_payload1[4], nil_result.bstr[1].value);
+	zassert_equal(1, nil_result.bstr[1].len);
+	res = cbor_decode_CborQuantNil(nil_payload2_inv, sizeof(nil_payload2_inv), &nil_result,
+		&num_decode);
+	zassert_equal(ARR_ERR1, res, "%s\n", zcbor_error_str(res));
+
+	res = cbor_decode_CborQuantUndef(undef_payload1, sizeof(undef_payload1), &undef_result,
+		&num_decode);
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(undef_payload1), num_decode);
+	zassert_true(undef_result.CborUndefAlias_bstr_present);
+	res = cbor_decode_CborQuantUndef(undef_payload2_inv, sizeof(undef_payload2_inv),
+		&undef_result, &num_decode);
+	zassert_equal(ARR_ERR1, res, "%s\n", zcbor_error_str(res));
+
+	res = cbor_decode_CborQuantAny(any_payload1, sizeof(any_payload1), &any_result, &num_decode);
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(any_payload1), num_decode);
+	zassert_equal(2, any_result.bstr_count);
+	res = cbor_decode_CborQuantAny(any_payload2_inv, sizeof(any_payload2_inv), &any_result,
+		&num_decode);
+	zassert_equal(ZCBOR_ERR_ITERATIONS, res, "%s\n", zcbor_error_str(res));
+}
+
+
 ZTEST(cbor_decode_test5, test_map_length)
 {
 	uint8_t map_length_payload1[] = {MAP(2),

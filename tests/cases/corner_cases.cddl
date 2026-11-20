@@ -255,6 +255,10 @@ CborAny = bstr .cbor any
 CborNilUndef = [bstr .cbor nil, bstr .cbor CborUndefAlias]
 CborNestedAny = bstr .cbor (bstr .cbor any)
 CborSeqAny = [bstr .cborseq any]
+; Quantified, so the contents are checked in a separate function.
+CborQuantNil = [* bstr .cbor nil]
+CborQuantUndef = [? bstr .cbor CborUndefAlias]
+CborQuantAny = [+ bstr .cbor any]
 
 ; .size on a bstr .cbor of an entry type, whose contents are not encoded/decoded.
 CborEntrySize = [
