@@ -156,3 +156,6 @@ UnorderedMap19 = {
 	2*2 1 => 5,
 	2 => uint,
 }
+
+; The .cbor contents have no struct members, but still need map search flags.
+UnorderedMap20 = bstr .cbor {1 => nil}
