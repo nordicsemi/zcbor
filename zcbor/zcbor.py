@@ -1476,8 +1476,9 @@ class CddlParser:
             self.set_min_value(-(value >> 1), True)
 
     def set_size_range(self, min_size, max_size_in, inc_end=True):
-        """Set the self.minValue and self.max_value or self.min_size and self.max_size of this
-        element based on what values can be contained within an integer of a certain size.
+        """Set self.min_size and self.max_size.
+
+        Only strings and floats have these. Integers are limited by their values instead.
         """
         self.enforce_sizeable()
         max_size = max_size_in if inc_end else max_size_in - 1
@@ -1502,30 +1503,33 @@ class CddlParser:
             self.set_size(self.extract_unambiguous_val(sval, ".size").value)
         elif "range" in sval.modifiers:
             sval.enforce_no_modifier(".size range", exceptions={"range"})
+            if self.type in ["INT", "UINT", "NINT"]:
+                raise CddlParsingError(
+                    f".size with a range is not supported for {self.type.lower()} (RFC 8610 defines "
+                    ".size on integers only as uint .size N). Use a range of values instead."
+                )
+            if sval.type == "FLOAT":
+                raise CddlParsingError(".size range must be integers, got FLOAT.")
             self.set_size_range(sval.min_value, sval.max_value, inc_end=sval.max_value_inclusive)
         else:
             raise CddlParsingError(".size operator must have a literal value or range.")
 
     def set_min_size(self, min_size):
-        """Set self.min_size, and self.min_value if type is UINT."""
+        """Set self.min_size."""
         if min_size is None:
             return
         self.check_size(min_size)
         if self.min_size is not None and self.min_size >= min_size:
             return
-        if self.type == "UINT":
-            self.set_min_value(0 if min_size <= 1 else 256 ** (min_size - 1), True)
         self.min_size = min_size
 
     def set_max_size(self, max_size):
-        """Set self.max_size, and self.max_value if type is UINT."""
+        """Set self.max_size."""
         if max_size is None:
             return
         if self.max_size is not None and self.max_size <= max_size:
             return
         self.check_size(max_size)
-        if self.type == "UINT" and max_size and self.max_value is None:
-            self.set_max_value(256**max_size - 1, True)
         self.max_size = max_size
 
     def set_cbor(self, cbor):

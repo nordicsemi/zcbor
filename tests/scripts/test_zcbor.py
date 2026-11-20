@@ -1946,6 +1946,58 @@ class TestIntRangeNames(TestCase):
             self.assertEqual(name, parsed.value[0].generate_base_name(), cddl)
 
 
+class TestIntSizeRange(PopenTest, TempdTest):
+    """.size with a range is rejected for integers, which RFC 8610 doesn't define."""
+
+    rejected = (
+        ("uint .size (1..2)", "uint"),
+        ("int .size (1..2)", "int"),
+        ("nint .size (2..3)", "nint"),
+    )
+    # (CDDL, min_value, max_value)
+    accepted = (("int .size 1", -128, 127), ("nint .size 1", -128, -1), ("0..65535", 0, 65535))
+
+    @staticmethod
+    def error(type_name):
+        return (
+            f".size with a range is not supported for {type_name} (RFC 8610 defines .size on "
+            "integers only as uint .size N). Use a range of values instead."
+        )
+
+    def test_rejected(self):
+        for cddl, type_name in self.rejected:
+            with self.subTest(cddl=cddl):
+                with self.assertRaisesRegex(
+                    zcbor.CddlParsingError, f"^{escape(self.error(type_name))}$"
+                ):
+                    cp_from_cddl(f"foo = {cddl}")
+
+    def test_accepted(self):
+        for cddl, min_value, max_value in self.accepted:
+            parsed = cp_from_cddl(f"foo = {cddl}").my_types["foo"]
+            self.assertEqual((min_value, max_value), (parsed.min_value, parsed.max_value), cddl)
+
+    def code_args(self, cddl):
+        cddl_path = self.tempd / "test.cddl"
+        cddl_path.write_text(f"foo = {cddl}\n", encoding="utf-8")
+        return ["zcbor", "code", "-c", cddl_path, "-d", "-e", "-t", "foo"] + [
+            "--output-cmake",
+            self.tempd / "x.cmake",
+        ]
+
+    def test_cli(self):
+        for cddl, type_name in self.rejected:
+            with self.subTest(cddl=cddl):
+                stdout, _ = self.popen_test(self.code_args(cddl), exp_retcode=1)
+                self.assertIn(
+                    f"CDDL parsing error:\n{self.error(type_name)}\n",
+                    stdout.decode("utf-8").replace("\r\n", "\n"),
+                )
+        for cddl, _, _ in self.accepted:
+            with self.subTest(cddl=cddl):
+                self.popen_test(self.code_args(cddl))
+
+
 class TestTstrSizeBytes(PopenTest, TempdTest):
     """.size on a tstr counts UTF-8 bytes, not characters (RFC 8610 3.8.1)."""
 
@@ -2420,7 +2472,7 @@ Cannot have .size before type
         self.assertEqual("Integers must have size from 0 to 8, not 9.", str(exc))
 
     def test_max_size(self):
-        exc = self.do_test_exception("foo = int .size 4..10")
+        exc = self.do_test_exception("foo = int .size 10")
         self.assertEqual("Integers must have size from 0 to 8, not 10.", str(exc))
 
     def test_cbor_bstr(self):
@@ -3893,24 +3945,29 @@ class TestParsingErrors(TestCase):
 
     def test_invalid_size_range(self):
         self.cddl_parsing_error_test(
-            "foo = int .size -1 .. 2",
-            "foo = int .size 1 .. 2",
+            "foo = tstr .size -1 .. 2",
+            "foo = tstr .size 1 .. 2",
             r"Size range must be non-negative and min <= max \(got: min -1, max 2\)",
         )
         self.cddl_parsing_error_test(
-            f"foo = int .size 1 .. uint",
-            f"foo = int .size 1 .. 2",
+            f"foo = tstr .size 1 .. uint",
+            f"foo = tstr .size 1 .. 2",
             r"Range value must be unambiguous\.",
         )
         self.cddl_parsing_error_test(
-            f"foo = int .size 1..2..",
-            f"foo = int .size 1..2",
+            f"foo = tstr .size 1..2..",
+            f"foo = tstr .size 1..2",
             r"Must have exactly one range specifier '..'/'...': 1..2..",
         )
         self.cddl_parsing_error_test(
-            f"foo = int .size 1....2",
-            f"foo = int .size 1...2",
+            f"foo = tstr .size 1....2",
+            f"foo = tstr .size 1...2",
             r"Must have exactly one range specifier '..'/'...': 1....2",
+        )
+        self.cddl_parsing_error_test(
+            "foo = tstr .size 1.0 .. 2.0",
+            "foo = tstr .size 1 .. 2",
+            r"^\.size range must be integers, got FLOAT\.",
         )
         self.cddl_parsing_error_test(
             "foo = ?bstr .size 0..10 .default '' .cborseq *int",
@@ -3987,8 +4044,8 @@ class TestParsingErrors(TestCase):
     def test_invalid_num_range(self):
         """Check that invalid CDDL with a range of numbers raises an error."""
         self.cddl_parsing_error_test(
-            "foo = int .gt 3 .size 2..9",
-            "foo = int .gt 3 .size 2..4",
+            "foo = int .gt 3 .size 9",
+            "foo = int .gt 3 .size 4",
             "Integers must have size from 0 to 8, not 9.",
         )
         self.cddl_parsing_error_test(
@@ -4090,12 +4147,12 @@ class OtherTests(TestCase):
             self.assertEqual(render(f"test = {plain}"), render(f"test = {cddl}"), cddl)
 
     def test_ctrl_ops2(self):
-        parsed = cp_from_cddl("foo = uint .size 2..4 .gt 3 .le 1000000").my_types["foo"]
+        parsed = cp_from_cddl("foo = uint .size 4 .gt 3 .le 1000000").my_types["foo"]
         parsed = parsed.my_types["foo"]
         self.assertEqual("UINT", parsed.type)
-        self.assertEqual(2, parsed.min_size)
-        self.assertEqual(4, parsed.max_size)
-        self.assertEqual(2**8, parsed.min_value)
+        self.assertEqual(4, parsed.size)
+        self.assertEqual(3, parsed.min_value)
+        self.assertFalse(parsed.min_value_inclusive)
         self.assertEqual(1000000, parsed.max_value)
 
     def test_default1(self):

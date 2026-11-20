@@ -413,7 +413,10 @@ Literals can be used instead of the base type names:
 
 Base types can also be restricted in other ways:
 
- - `.size`: Works for integers and strings. E.g. `Foo = uint .size 4` where Foo is a uint exactly 4 bytes long.
+ - `.size`: Works for integers and strings. E.g. `Foo = uint .size 4` where Foo is a uint that fits in 4 bytes (0..4294967295).
+   `int .size N` and `nint .size N` (a zcbor extension; RFC 8610 defines `.size` only for strings and `uint`) mean the value fits in a signed N-byte C integer: `int .size 1` is -128..127, `nint .size 1` is -128..-1.
+   `float .size N` selects the float precision (2, 4 or 8).
+   A range of sizes (e.g. `tstr .size (1..10)`) is supported for strings and floats, but not for integers.
  - `.cbor`/`.cborseq`: E.g. `Foo = bstr .cbor Bar` where Foo is a bstr whose contents must be CBOR data decodable as the Bar type.
 
 An element can be repeated:

@@ -19,6 +19,9 @@
 
 * Python validation (`DataTranslator`, `zcbor validate` and `zcbor convert`) now counts `tstr .size` in UTF-8 bytes, like the generated C code, so e.g. `"æ"` no longer passes `tstr .size 1`.
 
+* `.size` with a range is no longer accepted for integers (e.g. `uint .size (1..2)`); RFC 8610 doesn't define it.
+  Use a range of values instead, e.g. `0..65535`.
+
 * `zcbor_list_end_decode()` and `zcbor_map_end_decode()` no longer consume the backup when they fail (e.g. because a definite-length list/map has elements left).
   The decoding is instead left in the same state as before the call.
   If you need to leave the list/map after a failure, e.g. so an enclosing backup can be used to restore the state, call `zcbor_list_map_end_force_decode()` after the failed call.
