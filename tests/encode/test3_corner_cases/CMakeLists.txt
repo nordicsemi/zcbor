@@ -40,6 +40,7 @@ set(py_command
   Floats
   Floats2
   CBORBstr
+  CborEntrySize
   MapLength
   UnionInt2
   Intmax1

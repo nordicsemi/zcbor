@@ -2604,7 +2604,7 @@ class CodeGenerator(CddlXcoder):
         if self.mode == "decode":
             xcoders.append(xcoder())
             xcoders.extend(range_checks)
-        elif self.type == "BSTR" and self.cbor:
+        elif self.type == "BSTR" and self.cbor and not self.cbor.is_entry_type():
             xcoders.append(xcoder())
             xcoders.extend(self.range_checks("tmp_str"))
         else:

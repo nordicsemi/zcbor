@@ -11,6 +11,7 @@
 #define TEST_INDEFINITE_LENGTH_ARRAYS
 #endif
 #include <common_test.h>
+#include <zcbor_print.h>
 
 
 ZTEST(cbor_encode_test3, test_numbers)
@@ -1314,6 +1315,45 @@ ZTEST(cbor_encode_test3, test_cbor_bstr)
 
 	zassert_equal(sizeof(exp_cbor_bstr_payload1), num_encode, "%d != %d\r\n", sizeof(exp_cbor_bstr_payload1), num_encode);
 	zassert_mem_equal(exp_cbor_bstr_payload1, output, num_encode, NULL);
+}
+
+
+/* The contents of a bstr .cbor of an entry type are not encoded, so the size is checked on
+ * the given bstr. */
+ZTEST(cbor_encode_test3, test_cbor_entry_size)
+{
+	uint8_t exp_payload1[] = {LIST(2), 0x41, 0x05, 0x42, 0x05, 0x06, END};
+	uint8_t exp_payload2[] = {LIST(1), 0x41, 0x05, END};
+	struct CborEntrySize input = {
+		.opt = {.value = &exp_payload1[2], .len = 1},
+		.opt_present = true,
+		.req = {.value = &exp_payload1[4], .len = 2},
+	};
+	uint8_t output[10];
+	size_t num_encode;
+	int res;
+
+	res = cbor_encode_CborEntrySize(output, sizeof(output), &input, &num_encode);
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(exp_payload1), num_encode);
+	zassert_mem_equal(exp_payload1, output, num_encode);
+
+	input.opt_present = false;
+	input.req.len = 1;
+	res = cbor_encode_CborEntrySize(output, sizeof(output), &input, &num_encode);
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(exp_payload2), num_encode);
+	zassert_mem_equal(exp_payload2, output, num_encode);
+
+	input.req.len = 3;
+	res = cbor_encode_CborEntrySize(output, sizeof(output), &input, &num_encode);
+	zassert_equal(ZCBOR_ERR_WRONG_RANGE, res, "%s\n", zcbor_error_str(res));
+
+	input.req.len = 1;
+	input.opt_present = true;
+	input.opt.len = 2;
+	res = cbor_encode_CborEntrySize(output, sizeof(output), &input, &num_encode);
+	zassert_equal(ZCBOR_ERR_WRONG_RANGE, res, "%s\n", zcbor_error_str(res));
 }
 
 
