@@ -1636,6 +1636,37 @@ ZTEST(cbor_encode_test3, test_cbor_bstr_no_var)
 }
 
 
+/* Quantified bstr .cbor nil/undefined/any: the contents are encoded when no value is given. */
+ZTEST(cbor_encode_test3, test_cbor_bstr_no_var_quant)
+{
+	uint8_t exp_nil_payload[] = {LIST(2), 0x41, 0xF6, 0x41, 0xF6, END};
+	uint8_t exp_undef_payload[] = {LIST(1), 0x41, 0xF7, END};
+	uint8_t exp_any_payload[] = {LIST(2), 0x41, 0xF6, 0x42, 0x61, 'a', END};
+	struct CborQuantNil nil_input = {.bstr_count = 2};
+	struct CborQuantUndef undef_input = {.CborUndefAlias_bstr_present = true};
+	struct CborQuantAny any_input = {.bstr_count = 2,
+		.bstr = {{0}, {.value = &exp_any_payload[4], .len = 2}}};
+	uint8_t output[10];
+	size_t num_encode;
+	int res;
+
+	res = cbor_encode_CborQuantNil(output, sizeof(output), &nil_input, &num_encode);
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(exp_nil_payload), num_encode);
+	zassert_mem_equal(exp_nil_payload, output, num_encode);
+
+	res = cbor_encode_CborQuantUndef(output, sizeof(output), &undef_input, &num_encode);
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(exp_undef_payload), num_encode);
+	zassert_mem_equal(exp_undef_payload, output, num_encode);
+
+	res = cbor_encode_CborQuantAny(output, sizeof(output), &any_input, &num_encode);
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(exp_any_payload), num_encode);
+	zassert_mem_equal(exp_any_payload, output, num_encode);
+}
+
+
 /* The contents of a bstr .cbor of an entry type are not encoded, so the size is checked on
  * the given bstr. */
 ZTEST(cbor_encode_test3, test_cbor_entry_size)
