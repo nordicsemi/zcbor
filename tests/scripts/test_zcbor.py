@@ -1791,6 +1791,63 @@ class TestIntSize(PopenTest, TempdTest):
                     self.do_test_int_size(mode, defines_arg, bit_size)
 
 
+class TestCborIntRange(PopenTest, TempdTest):
+    """Integer values and bounds must be within CBOR's range, -2^64 to 2^64-1."""
+
+    # (CDDL, the integer outside the range)
+    outside = (
+        ("-18446744073709551617", -(2**64) - 1),
+        ("int .ge -18446744073709551617", -(2**64) - 1),
+        ("int .eq -18446744073709551617", -(2**64) - 1),
+        ("-18446744073709551617..0", -(2**64) - 1),
+        ("18446744073709551616", 2**64),
+        ("uint .le 18446744073709551616", 2**64),
+        ("0..18446744073709551616", 2**64),
+        ("18446744073709551616 .size 8", 2**64),
+        ("uint .size 8 .eq 18446744073709551616", 2**64),
+        ("nint .size 8 .eq -18446744073709551617", -(2**64) - 1),
+    )
+
+    @staticmethod
+    def error(val):
+        return f"Integer {val} is outside the range of CBOR integers (-2^64 to 2^64-1)."
+
+    def test_outside(self):
+        for cddl, val in self.outside:
+            with self.subTest(cddl=cddl):
+                with self.assertRaisesRegex(zcbor.CddlParsingError, f"^{escape(self.error(val))}$"):
+                    cp_from_cddl(f"foo = {cddl}")
+
+    def test_upper_limit(self):
+        for cddl, attr, val in (
+            ("18446744073709551615", "value", 2**64 - 1),
+            ("uint .le 18446744073709551615", "max_value", 2**64 - 1),
+        ):
+            parsed = cp_from_cddl(f"foo = {cddl}").my_types["foo"]
+            self.assertEqual(val, getattr(parsed, attr), cddl)
+
+    def code_args(self, cddl):
+        cddl_path = self.tempd / "test.cddl"
+        cddl_path.write_text(f"foo = {cddl}\n", encoding="utf-8")
+        return ["zcbor", "code", "-c", cddl_path, "-d", "-e", "-t", "foo"] + [
+            "--output-cmake",
+            self.tempd / "x.cmake",
+        ]
+
+    def test_outside_cli(self):
+        for cddl, val in self.outside:
+            with self.subTest(cddl=cddl):
+                stdout, stderr = self.popen_test(self.code_args(cddl), exp_retcode=1)
+                self.assertIn(
+                    f"CDDL parsing error:\n{self.error(val)}\n",
+                    stdout.decode("utf-8").replace("\r\n", "\n"),
+                )
+                self.assertNotIn("Traceback", stderr.decode("utf-8"))
+
+    def test_upper_limit_cli(self):
+        self.popen_test(self.code_args("uint .le 18446744073709551615"))
+
+
 class TestDefines(PopenTest, TempdTest):
     def test_shared_header_is_mode_independent(self):
         """The shared type header must be identical for separate encode and decode runs."""

@@ -234,6 +234,14 @@ def sizeof(num):
         raise ValueError("Number too large (more than 64 bits).")
 
 
+def check_cbor_int(value, what="Integer"):
+    """Raise an error if value is outside the range of CBOR integers."""
+    if not -(2**64) <= value <= UINT64_MAX:
+        raise CddlParsingError(
+            f"{what} {value} is outside the range of CBOR integers (-2^64 to 2^64-1)."
+        )
+
+
 def verbose_print(verbose_flag, *things):
     """Print only if verbose"""
     if verbose_flag:
@@ -1156,6 +1164,7 @@ class CddlParser:
                 self.size = len(self.resolved_value)
         if self.type in ["UINT", "NINT"]:
             if value is not None:
+                check_cbor_int(value)
                 self.size = sizeof(value)
                 self.set_min_value(value, True)
                 self.set_max_value(value, True)
