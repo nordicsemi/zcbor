@@ -1589,6 +1589,22 @@ class TestFloatInBstr(PopenTest, TempdTest):
                         self.assertEqual(exp, out.decode().replace("\r\n", "\n").strip())
 
 
+class TestFloatInAny(TestFloatInBstr):
+    """Test that any accepts zcbor_float* values, and encodes them with their precision."""
+
+    cddl = "L = [any]\nM = {* any => any}\n"
+    f16, f32 = '{"zcbor_float16": 1.5}', '{"zcbor_float32": 2.5}'
+    cases = (
+        ("L", f"[{f16}]", "81f93e00"),
+        ("L", f"[{f32}]", "81fa40200000"),
+        ("L", '[{"zcbor_float64": 1.5}]', "81fb3ff8000000000000"),
+        ("L", f'[{{"zcbor_tag": 1234, "zcbor_tag_val": {f16}}}]', "81d904d2f93e00"),
+        ("M", f'{{"zcbor_keyval0": {{"key": {f16}, "val": 1}}}}', "a1f93e0001"),
+        ("M", f'{{"a": {f32}}}', "a16161fa40200000"),
+        ("M", f'{{"zcbor_keyval0": {{"key": {f16}, "val": {f32}}}}}', "a1f93e00fa40200000"),
+    )
+
+
 class TestIntmax(CornerCaseTest):
     def test_intmax1(self):
         cddl = self.cddl_res.my_types["Intmax1"]
