@@ -259,6 +259,10 @@ CborSeqAny = [bstr .cborseq any]
 CborQuantNil = [* bstr .cbor nil]
 CborQuantUndef = [? bstr .cbor CborUndefAlias]
 CborQuantAny = [+ bstr .cbor any]
+; Named, so the contents are checked in the type's own function.
+CborNilType = bstr .cbor nil
+CborAnyType = bstr .cbor any
+CborNamedNoVar = [CborNilType, * CborAnyType]
 
 ; .size on a bstr .cbor of an entry type, whose contents are not encoded/decoded.
 CborEntrySize = [

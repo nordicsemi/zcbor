@@ -65,6 +65,7 @@ set(py_command
     CborQuantNil
     CborQuantUndef
     CborQuantAny
+    CborNamedNoVar
     MapLength
     UnionInt1
     UnionInt2
