@@ -4216,7 +4216,7 @@ class CodeGenerator(CddlXcoder):
             xcoders.extend(range_checks)
             if self.key and self.unordered_maps:
                 xcoders.append("zcbor_elem_processed(state)")
-        elif self.type == "BSTR" and self.cbor:
+        elif self.cbor_bstr_condition():
             xcoders.append(xcoder())
             xcoders.extend(self.range_checks("tmp_str"))
         else:

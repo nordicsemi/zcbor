@@ -256,6 +256,12 @@ CborNilUndef = [bstr .cbor nil, bstr .cbor CborUndefAlias]
 CborNestedAny = bstr .cbor (bstr .cbor any)
 CborSeqAny = [bstr .cborseq any]
 
+; .size on a bstr .cbor of an entry type, whose contents are not encoded/decoded.
+CborEntrySize = [
+	opt: ? bstr .cbor SingleInt2 .size 1,
+	req: bstr .cbor SingleInt2 .size 1..2,
+]
+
 
 result_code = int
 mac_address = bstr .size 6
