@@ -3657,7 +3657,7 @@ class CodeGenerator(CddlXcoder):
             assert flags == "", "keys cannot have keys"
             total_nested = s_sum((total_nested, nested_flags))
             total_this = s_sum((total_this, "1"))
-        if self.cbor_var_condition():
+        if self.cbor_bstr_condition():
             flags, nested_flags, _, __ = self.cbor._num_map_search_flags(is_in_map=False)
             assert flags == "", "Cannot have bare keys directly within .cbor."
             total_nested = s_sum((total_nested, nested_flags))
