@@ -2027,6 +2027,73 @@ class TestTstrSizeBytes(PopenTest, TempdTest):
                 self.assertIn(b"isn't valid Unicode, since it contains the lone surrogate", stderr)
 
 
+class TestEmptyRange(PopenTest, TempdTest):
+    """Empty ranges are valid CDDL, and match no value (RFC 8610 2.2.2.1)."""
+
+    # (CDDL, values that would match without the bound that makes it empty)
+    empty = (
+        ("uint .ge 3 .le 2", (2, 3)),
+        ("10..0", (0, 5, 10)),
+        ("5...5", (5,)),
+        ("-5..-10", (-5, -10)),
+        ("int .size 1 .ge 200", (127, 200)),
+        ("uint .gt 3 .lt 4", (3, 4)),
+        ("uint .lt 0", (0,)),
+        ("nint .gt -1", (-1,)),
+        ("1.5..0.5", (0.5, 1.5)),
+        ("3.0...3.0", (3.0,)),
+        ("float .gt 1 .le 1", (1.0,)),
+        ("uint .gt 18446744073709551615", (2**64 - 1,)),
+        ("int .lt -18446744073709551616", (-(2**64),)),
+        ("nint .lt -18446744073709551616", (-(2**64),)),
+    )
+
+    @staticmethod
+    def warning(cddl):
+        return f"test: '{cddl}' can't match any value (the range is empty)."
+
+    def test_empty(self):
+        for cddl, values in self.empty:
+            with self.subTest(cddl=cddl):
+                with self.assertWarnsRegex(zcbor.CddlWarning, f"^{escape(self.warning(cddl))}$"):
+                    test = zcbor.DataTranslator.from_cddl(
+                        cddl_string=f"test = [{cddl}]", default_max_qty=16
+                    ).my_types["test"]
+                for value in values:
+                    with self.assertRaises(zcbor.CddlValidationError):
+                        test.validate_obj([value])
+
+    def test_not_empty(self):
+        for cddl, value in (
+            ("uint .gt 3 .lt 5", 4),
+            ("5..5", 5),
+            ("-10..-5", -7),
+            ("uint .lt 1", 0),
+            ("nint .ge -1", -1),
+            ("1.5..1.5", 1.5),
+            ("float .gt 1 .lt 2", 1.5),
+            ("uint .ge 18446744073709551615", 2**64 - 1),
+        ):
+            with self.subTest(cddl=cddl):
+                with warnings.catch_warnings():
+                    warnings.simplefilter("error", zcbor.CddlWarning)
+                    test = zcbor.DataTranslator.from_cddl(
+                        cddl_string=f"test = [{cddl}]", default_max_qty=16
+                    ).my_types["test"]
+                self.assertTrue(test.validate_obj([value]))
+
+    def test_empty_cli(self):
+        cddl_path = self.tempd / "test.cddl"
+        cddl_path.write_text("test = [a: uint .ge 3 .le 2, b: 10..0]\n", encoding="utf-8")
+        _, stderr = self.popen_test(
+            ["zcbor", "code", "-c", cddl_path, "-d", "-e", "-t", "test"]
+            + ["--output-cmake", self.tempd / "x.cmake"]
+        )
+        stderr = stderr.decode("utf-8").replace("\r\n", "\n")
+        for cddl in ("a: uint .ge 3 .le 2", "b: 10..0"):
+            self.assertIn(f"warning: {self.warning(cddl)}\n", stderr)
+
+
 class TestDefines(PopenTest, TempdTest):
     def test_shared_header_is_mode_independent(self):
         """The shared type header must be identical for separate encode and decode runs."""
@@ -3920,9 +3987,6 @@ class TestParsingErrors(TestCase):
     def test_invalid_num_range(self):
         """Check that invalid CDDL with a range of numbers raises an error."""
         self.cddl_parsing_error_test(
-            "foo = 1..0", "foo = 0..1", r"Range has larger min \(1\) than max \(0\)"
-        )
-        self.cddl_parsing_error_test(
             "foo = int .gt 3 .size 2..9",
             "foo = int .gt 3 .size 2..4",
             "Integers must have size from 0 to 8, not 9.",
@@ -3937,14 +4001,6 @@ class TestParsingErrors(TestCase):
         )
         self.cddl_parsing_error_test(
             "foo = 1..2.0", "foo = 1..2", r"Range values must both be int or both float."
-        )
-        self.cddl_parsing_error_test(
-            "foo = 2..1", "foo = 0..1", r"Range has larger min \(2\) than max \(1\)"
-        )
-        self.cddl_parsing_error_test(
-            "foo = 3.0...3.0",
-            "foo = 3.0..3.0",
-            r"Range with equal min and max must be inclusive \(got 3.0, exclusive\)",
         )
 
 

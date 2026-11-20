@@ -40,6 +40,7 @@ set(py_command
     Range
     ValueRange
     ValueRange2
+    EmptyRange
     FloatRange
     SingleBstr
     SingleInt

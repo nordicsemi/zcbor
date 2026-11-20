@@ -143,6 +143,13 @@ ValueRange2 = [
 	gt49lt51: uint .gt 49 .lt 51,
 ]
 
+; Empty ranges match no value (RFC 8610 2.2.2.1).
+EmptyRange = [
+	a: (aUint: uint .ge 3 .le 2) / (aTstr: tstr),
+	b: (bUint: 10..0) / (bTstr: tstr),
+	c: (cUint: uint .lt 0) / (cTstr: tstr),
+]
+
 FloatOne = 1.0
 
 FloatRange = [
