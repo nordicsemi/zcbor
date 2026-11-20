@@ -17,6 +17,8 @@
 * A known value (literal or `.eq`) that doesn't satisfy its `.size` or value bounds is now an error, e.g. `tstr .size (2..3) .eq "a"`, which 0.9.1 accepted.
   Remove or correct the conflicting control operator.
 
+* Python validation (`DataTranslator`, `zcbor validate` and `zcbor convert`) now counts `tstr .size` in UTF-8 bytes, like the generated C code, so e.g. `"æ"` no longer passes `tstr .size 1`.
+
 * `zcbor_list_end_decode()` and `zcbor_map_end_decode()` no longer consume the backup when they fail (e.g. because a definite-length list/map has elements left).
   The decoding is instead left in the same state as before the call.
   If you need to leave the list/map after a failure, e.g. so an enclosing backup can be used to restore the state, call `zcbor_list_map_end_force_decode()` after the failed call.
