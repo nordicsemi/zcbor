@@ -2281,23 +2281,12 @@ class DataTranslator(CddlXcoder):
         "BSTR": (bytes,),
         "NIL": (type(None),),
         "UNDEF": (type(undefined),),
-        "ANY": (
-            int,
-            float,
-            str,
-            bytes,
-            type(None),
-            type(undefined),
-            bool,
-            list,
-            tuple,
-            dict,
-            zfrozendict,
-        ),
         "BOOL": (bool,),
         "LIST": (tuple, list),
         "MAP": (dict, zfrozendict),
     }
+    # ANY accepts all of the types above.
+    _exp_types["ANY"] = tuple(dict.fromkeys(t for types in _exp_types.values() for t in types))
 
     def _expected_type(self):
         """Return our expected python type as returned by cbor2."""
