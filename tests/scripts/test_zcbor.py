@@ -1826,6 +1826,15 @@ class TestCborIntRange(PopenTest, TempdTest):
             parsed = cp_from_cddl(f"foo = {cddl}").my_types["foo"]
             self.assertEqual(val, getattr(parsed, attr), cddl)
 
+    def test_lower_limit(self):
+        for cddl, attr in (
+            ("-18446744073709551616", "value"),
+            ("int .ge -18446744073709551616", "min_value"),
+            ("-18446744073709551616..-1", "min_value"),
+        ):
+            parsed = cp_from_cddl(f"foo = {cddl}").my_types["foo"]
+            self.assertEqual(-(2**64), getattr(parsed, attr), cddl)
+
     def code_args(self, cddl):
         cddl_path = self.tempd / "test.cddl"
         cddl_path.write_text(f"foo = {cddl}\n", encoding="utf-8")
@@ -1846,6 +1855,38 @@ class TestCborIntRange(PopenTest, TempdTest):
 
     def test_upper_limit_cli(self):
         self.popen_test(self.code_args("uint .le 18446744073709551615"))
+
+
+class TestUintRangeMin(TestCase):
+    def test_uint_range_min(self):
+        """A uint range's minimum isn't raised to the smallest value of its encoded size."""
+        for min_value, max_value in ((70000, 80000), (5000000000, 6000000000), (300, 70000)):
+            cddl = f"foo = {min_value}..{max_value}"
+            parsed = cp_from_cddl(cddl).my_types["foo"]
+            self.assertEqual((min_value, max_value), (parsed.min_value, parsed.max_value), cddl)
+            test = zcbor.DataTranslator.from_cddl(cddl_string=cddl, default_max_qty=16).my_types["foo"]
+            self.assertTrue(test.validate_obj(min_value), cddl)
+            with self.assertRaises(zcbor.CddlValidationError):
+                test.validate_obj(min_value - 1)
+
+
+class TestIntRangeNames(TestCase):
+    def test_int_range_names(self):
+        """Unlabeled integer ranges are named after their type, without byte sizes."""
+        for cddl, name in (
+            ("0..300", "uint"),
+            ("1..5", "uint"),
+            ("300..70000", "uint"),
+            ("-10..-5", "nint"),
+            ("-70000..-300", "nint"),
+            ("-5..300", "int"),
+            ("x: 0..300", "x"),
+            ("float16-32", "float16_32"),
+            ("bstr .size (1..3)", "bstr1_3"),
+            ("tstr .size 3", "tstr3"),
+        ):
+            parsed = cp_from_cddl(f"foo = [{cddl}]").my_types["foo"]
+            self.assertEqual(name, parsed.value[0].generate_base_name(), cddl)
 
 
 class TestDefines(PopenTest, TempdTest):
@@ -3689,7 +3730,7 @@ class OtherTests(TestCase):
         parsed = parsed.my_types["foo"]
         self.assertEqual("UINT", parsed.type)
         self.assertEqual(2, parsed.min_size)
-        self.assertEqual(3, parsed.max_size)
+        self.assertEqual(4, parsed.max_size)
         self.assertEqual(2**8, parsed.min_value)
         self.assertEqual(1000000, parsed.max_value)
 

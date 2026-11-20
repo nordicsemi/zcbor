@@ -1065,16 +1065,12 @@ class CddlParser:
             return
         self.min_value = min_value
         self.min_value_inclusive = inclusive
-        if self.type in ("INT", "UINT", "NINT"):
-            self.set_min_size(divide_round_up(min_value.bit_length(), 8))
 
     def set_max_value(self, max_value, inclusive):
         if self.max_value is not None and self.max_value <= max_value:
             return
         self.max_value = max_value
         self.max_value_inclusive = inclusive
-        if self.type in ("INT", "UINT", "NINT"):
-            self.set_max_size(divide_round_up(max_value.bit_length(), 8))
 
     def extract_ineq_val(self, obj):
         """Extract an inequality constraint (<, <=, >, >=) from a parsed element.
@@ -1258,8 +1254,8 @@ class CddlParser:
         self.recurse(self.__class__.process_modifiers, with_default=True)
 
     def type_and_range(self, new_type, min_val, max_val, inc_end=True):
-        """Set the self.type and self.minValue and self.max_value (or self.min_size and
-        self.max_size depending on the type) of this element. For use during CDDL parsing.
+        """Set the self.type, self.min_value and self.max_value of this element. For use during CDDL
+        parsing.
         """
         if new_type not in ["INT", "UINT", "NINT", "FLOAT"]:
             raise ValueError("Only integers (not %s) can have range" % (new_type,))
@@ -1274,12 +1270,6 @@ class CddlParser:
         self.type = new_type
         self.set_min_value(min_val, True)
         self.set_max_value(max_val, inc_end)
-        if new_type in "UINT":
-            self.set_size_range(sizeof(min_val), sizeof(max_val))
-        if new_type == "NINT":
-            self.set_size_range(sizeof(abs(max_val)), sizeof(abs(min_val)))
-        if new_type == "INT":
-            self.set_size_range(None, max(sizeof(abs(max_val)), sizeof(abs(min_val))))
         self.add_modifier("range", f"{min_val}..{max_val}")
 
     def float_with_size(self, float_variant):
