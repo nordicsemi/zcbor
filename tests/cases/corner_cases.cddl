@@ -14,7 +14,7 @@ Numbers = [
 	minustwo: -2,
 	fourtoten: 4..10,
 	twobytes: uint .size Two,
-	onetofourbytes: uint .size 0b1..0o4, ; Testing binary and octal
+	onetofourbytes: 0b0..0o37777777777, ; Testing binary and octal
 	minusfivektoplustwohundred: -5000..200,
 	fourbillion: 0xEE6B2800,
 	negint: nint,
