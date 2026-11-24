@@ -45,6 +45,7 @@ p_pet_cmake = p_pet_sample / "pet.cmake"
 p_pet_include = p_pet_sample / "include"
 p_pet_src = p_pet_sample / "src"
 p_pet_build = p_pet_sample / "build"
+p_build_zcbor_sh = p_root / "scripts" / "build_zcbor.sh"
 
 
 DEFAULT_TARGET_REF = "main"
@@ -436,6 +437,69 @@ class TestSamples(TestCase):
                         with self.subTest(sample=sample.name):
                             output, _ = self.popen_test([app])
                             self.assertEqual(self.sample_exp_out(sample), output.decode("utf-8").strip())
+
+    @skipIf(platform.startswith("win"), "Skip on Windows because the app's path differs.")
+    @skipIf(which("cmake") is None, "Requires cmake.")
+    def test_cmake_package(self):
+        """Install zcbor with CMake and use it with the README's find_package() snippet.
+
+        Check that the configuration options reach the app only when they are enabled."""
+        readme = p_readme.read_text(encoding="utf-8")
+        snippet_patt = r"### Using Standard CMake.*?```cmake(?P<snippet>.*?)```"
+        snippet = search(snippet_patt, readme, flags=S)["snippet"]
+        bool_options = [
+            "ZCBOR_CANONICAL",
+            "ZCBOR_VERBOSE",
+            "ZCBOR_ASSERTS",
+            "ZCBOR_STOP_ON_ERROR",
+            "ZCBOR_MAP_SMART_SEARCH",
+            "ZCBOR_FRAGMENTS",
+        ]
+        # ZCBOR_BIG_ENDIAN is on by default only if the target is big-endian.
+        endian_check = (
+            "#if defined(ZCBOR_BIG_ENDIAN) != (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)\n"
+            + "#error ZCBOR_BIG_ENDIAN\n#endif\n"
+        )
+        none_defined = endian_check + "".join(
+            f"#ifdef {opt}\n#error {opt}\n#endif\n" for opt in bool_options + ["ZCBOR_MAX_SKIP_DEPTH"]
+        )
+        all_defined = endian_check + "".join(
+            f"#ifndef {opt}\n#error {opt}\n#endif\n" for opt in bool_options
+        )
+        all_defined += "#if ZCBOR_MAX_SKIP_DEPTH != 7\n#error ZCBOR_MAX_SKIP_DEPTH\n#endif\n"
+        all_options = [f"-D{opt}=ON" for opt in bool_options] + ["-DZCBOR_MAX_SKIP_DEPTH=7"]
+        for options, check in (([], none_defined), (all_options, all_defined)):
+            with self.subTest(options=options), TemporaryDirectory() as tmpdir:
+                tmp = Path(tmpdir)
+                self.cmake_install(tmp / "build", tmp / "install", options)
+                self.cmake_app_run(tmp / "app", tmp / "install", check, snippet)
+
+    @skipIf(platform.startswith("win"), "Skip on Windows because requires a Unix shell.")
+    @skipIf(which("cmake") is None, "Requires cmake.")
+    def test_build_zcbor_sh(self):
+        """Run build_zcbor.sh from another directory, with a relative install directory.
+
+        The build and install directories are relative to the current directory.
+        Check that the script can be run again in the same directory, and that it fails
+        without deleting anything where build/ belongs to another CMake project.
+        Check that it prints the usage text for unknown options and for two arguments."""
+        with TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            for args in (["--prefix", "inst"], ["inst", "inst2"]):
+                with self.subTest(args=args):
+                    _, stderr = self.popen_test(
+                        ["bash", p_build_zcbor_sh, *args], cwd=tmp, exp_retcode=1
+                    )
+                    self.assertIn("Usage: build_zcbor.sh", stderr.decode("utf-8"))
+            self.assertEqual([], list(tmp.iterdir()))
+            cwd = tmp / "cwd"
+            cwd.mkdir()
+            self.popen_test(["bash", p_build_zcbor_sh, "inst"], cwd=cwd)
+            self.assertTrue((cwd / "build").exists())
+            self.popen_test(["bash", p_build_zcbor_sh, "inst"], cwd=cwd)
+            self.cmake_app_run(tmp / "app", cwd / "inst")
+            self.popen_test(["bash", p_build_zcbor_sh], cwd=tmp / "app", exp_retcode=1)
+            self.assertTrue((tmp / "app" / "build" / "app").exists())
 
     def test_pet_regenerate(self):
         """Check the zcbor-generated code for the "pet" sample"""

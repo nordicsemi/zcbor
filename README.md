@@ -316,20 +316,31 @@ zcbor can be instructed to copy the non-generated sources to the same location a
 
 ### Using Standard CMake
 
-The zcbor repository root includes a standard `CMakeLists.txt` file that can be used to build the zcbor library. To build and install zcbor (from the root directory) using a standard out-of-source build directory:
+The zcbor repository includes a standard `CMakeLists.txt` file that can be used to build the zcbor library. To build and install zcbor using a standard out-of-source build directory, run the following from the top level of the zcbor repository:
 
 ```sh
-mkdir build
 cmake -B build -DCMAKE_BUILD_TYPE=Release .
 cmake --build build --config Release
 cmake --install build --config Release
 ```
 
+Without `--prefix <dir>`, `cmake --install` installs to the system default location, e.g. `/usr/local`.
+The [configuration](#configuration) options can be enabled when configuring, e.g. `cmake -B build -DZCBOR_CANONICAL=ON .`.
+They are passed on as compile definitions to anything that links to the library.
 `-DZCBOR_BUILD_SHARED=ON` builds a shared library instead of a static one, and `-DZCBOR_BUILD_SAMPLES=ON` also builds the [samples](samples) (the pet sample runs zcbor, so it needs zcbor installed with `pip install zcbor`, or Python with the packages in `scripts/requirements-base.txt`).
 Shared libraries built with different [configuration](#configuration) options are not necessarily binary compatible with each other, because some options (e.g. `ZCBOR_FRAGMENTS`) change the layout of structs.
 CMake 3.15 or newer is needed.
 
-Alternatively, a convenience script `scripts/build_zcbor.sh` is provided which configures, builds and installs into a `$(pwd)/install` directory. A user-provided prefix can also be specified (e.g. `./scripts/build_zcbor.sh ~/local`) to override the default installation directory.
+Alternatively, a convenience script `scripts/build_zcbor.sh` is provided which configures and builds in `build/`, and installs into `install/`, both in the current directory. It can be run from any directory. A user-provided prefix can also be specified (e.g. `scripts/build_zcbor.sh ~/local`) to override the default installation directory.
+
+To use the installed library, add the following to your project's `CMakeLists.txt` (`app` is your target):
+
+```cmake
+find_package(zcbor REQUIRED)
+target_link_libraries(app PRIVATE zcbor::zcbor)
+```
+
+If zcbor is not installed in a default location, tell CMake where it is when configuring your project, e.g. `cmake -B build -DCMAKE_PREFIX_PATH=<install dir> .`.
 
 Usage Example
 =============

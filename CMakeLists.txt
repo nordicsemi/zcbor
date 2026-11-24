@@ -25,8 +25,6 @@ include(GNUInstallDirs)
 
 option(ZCBOR_BUILD_SHARED "Build zcbor as a shared library" OFF)
 option(ZCBOR_BUILD_SAMPLES "Build the samples (the pet sample runs zcbor.py)" OFF)
-option(ZCBOR_ENABLE_PRINT "Enable zcbor_print module" ON)
-option(ZCBOR_ENABLE_TAGS "Enable zcbor_tags module" ON)
 
 # zcbor compile-time configuration options
 option(ZCBOR_CANONICAL "Assume canonical encoding (deterministic CBOR)" OFF)
@@ -55,26 +53,20 @@ endif()
 option(ZCBOR_BIG_ENDIAN "All decoded values are returned as big-endian"
   ${ZCBOR_TARGET_BIG_ENDIAN})
 option(ZCBOR_MAP_SMART_SEARCH "Enable smart search for unordered maps" OFF)
+option(ZCBOR_FRAGMENTS "Enable functions for fragmented strings" OFF)
+# Keep the value if a parent project sets ZCBOR_MAX_SKIP_DEPTH before
+# add_subdirectory(). Without the check, set(CACHE) would remove that value
+# on the first configure (policy CMP0126).
+if(NOT DEFINED ZCBOR_MAX_SKIP_DEPTH)
+  set(ZCBOR_MAX_SKIP_DEPTH "" CACHE STRING "Max nesting depth for zcbor_any_skip() (empty: default)")
+endif()
 
 set(ZCBOR_SOURCES
   src/zcbor_common.c
   src/zcbor_decode.c
   src/zcbor_encode.c
+  src/zcbor_print.c
 )
-set(ZCBOR_HEADERS
-  include/zcbor_common.h
-  include/zcbor_decode.h
-  include/zcbor_encode.h
-)
-
-if(ZCBOR_ENABLE_PRINT)
-  list(APPEND ZCBOR_SOURCES src/zcbor_print.c)
-  list(APPEND ZCBOR_HEADERS include/zcbor_print.h)
-endif()
-if(ZCBOR_ENABLE_TAGS)
-  list(APPEND ZCBOR_HEADERS include/zcbor_tags.h)
-endif()
-
 
 if(ZCBOR_BUILD_SHARED)
   add_library(zcbor SHARED ${ZCBOR_SOURCES})
@@ -119,6 +111,12 @@ if(ZCBOR_BIG_ENDIAN)
 endif()
 if(ZCBOR_MAP_SMART_SEARCH)
   target_compile_definitions(zcbor PUBLIC ZCBOR_MAP_SMART_SEARCH)
+endif()
+if(ZCBOR_FRAGMENTS)
+  target_compile_definitions(zcbor PUBLIC ZCBOR_FRAGMENTS)
+endif()
+if(NOT ZCBOR_MAX_SKIP_DEPTH STREQUAL "")
+  target_compile_definitions(zcbor PUBLIC ZCBOR_MAX_SKIP_DEPTH=${ZCBOR_MAX_SKIP_DEPTH})
 endif()
 
 if(ZCBOR_BUILD_SAMPLES)
