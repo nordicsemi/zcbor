@@ -38,17 +38,13 @@ BUILD_DIR="$(pwd)/build"
 echo "Configuring zcbor in: $BUILD_DIR"
 echo "Install prefix: $INSTALL_DIR"
 
-# Clean previous build
-rm -rf "$BUILD_DIR"
-mkdir -p "$BUILD_DIR"
- 
 # Configure (out-of-source build per README)
-cmake -B "$BUILD_DIR" -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR" .
+cmake -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR" .
 
 # Build
-cmake --build "$BUILD_DIR"
+cmake --build "$BUILD_DIR" --config Release
 
 # Install
-cmake --install "$BUILD_DIR"
+cmake --install "$BUILD_DIR" --config Release
 
 echo "zcbor installed to $INSTALL_DIR"

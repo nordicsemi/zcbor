@@ -11,7 +11,9 @@ from re import search, S, compile
 from urllib import request
 from urllib.error import HTTPError, URLError
 from subprocess import Popen, check_output, PIPE, run, CalledProcessError
-from shutil import rmtree
+from shutil import rmtree, which
+from tempfile import TemporaryDirectory
+from json import loads
 from platform import python_version_tuple
 from sys import platform
 from concurrent.futures import ThreadPoolExecutor
@@ -311,6 +313,12 @@ class TestSamples(TestCase):
         self.assertEqual(exp_retcode, call0.returncode, stderr0.decode("utf-8"))
         return stdout0, stderr0
 
+    def sample_exp_out(self, path):
+        """Get the expected output of a sample from its README."""
+        contents = (path / "README.md").read_text(encoding="utf-8")
+        exp_out_patt = r"### Expected output:.*?(?P<exp_out>(\n>[^\n]*)+)"
+        return search(exp_out_patt, contents, flags=S)["exp_out"].replace("\n> ", "\n").strip()
+
     def cmake_build_run(self, path, build_path):
         if build_path.exists():
             rmtree(build_path)
@@ -319,10 +327,9 @@ class TestSamples(TestCase):
 
         to_build_patt = r"### To build:.*?```(?P<to_build>.*?)```"
         to_run_patt = r"### To run:.*?```(?P<to_run>.*?)```"
-        exp_out_patt = r"### Expected output:.*?(?P<exp_out>(\n>[^\n]*)+)"
         to_build = search(to_build_patt, contents, flags=S)["to_build"].strip()
         to_run = search(to_run_patt, contents, flags=S)["to_run"].strip()
-        exp_out = search(exp_out_patt, contents, flags=S)["exp_out"].replace("\n> ", "\n").strip()
+        exp_out = self.sample_exp_out(path)
 
         os.chdir(path)
         commands_build = [(line.split(" ")) for line in to_build.split("\n")]
@@ -343,6 +350,92 @@ class TestSamples(TestCase):
     @skipIf(platform.startswith("win"), "Skip on Windows because requires a Unix shell.")
     def test_pet(self):
         self.cmake_build_run(p_pet_sample, p_pet_build)
+
+    def cmake_install(self, build, install, options=()):
+        """Build zcbor with CMake, with the given options, and install it."""
+        self.popen_test(["cmake", "-B", build, *options, "."], cwd=p_root)
+        self.popen_test(["cmake", "--build", build])
+        self.popen_test(["cmake", "--install", build, "--prefix", install])
+
+    def cmake_app_run(self, app, install, check="", snippet=None, options=()):
+        """Build the hello_world sample against an installed zcbor, and run it.
+
+        check is the contents of an extra C file to build into the app.
+        snippet is the CMake code that links the app to zcbor.
+        options are extra arguments for configuring the app."""
+        if snippet is None:
+            snippet = "find_package(zcbor REQUIRED)\ntarget_link_libraries(app PRIVATE zcbor::zcbor)\n"
+        app_build = app / "build"
+        app.mkdir()
+        (app / "check.c").write_text(check + "typedef int check;\n")
+        (app / "CMakeLists.txt").write_text(
+            "cmake_minimum_required(VERSION 3.13.1)\n"
+            + "project(app C)\n"
+            + f"add_executable(app \"{(p_hello_world_sample / 'src' / 'main.c').as_posix()}\""
+            + " check.c)\n"
+            + snippet
+        )
+        self.popen_test(
+            ["cmake", "-B", app_build, f"-DCMAKE_PREFIX_PATH={install}", *options, "."], cwd=app
+        )
+        self.popen_test(["cmake", "--build", app_build])
+        output, _ = self.popen_test([app_build / "app"])
+        # With ZCBOR_VERBOSE, zcbor prints trace lines before the app's output.
+        last_line = output.decode("utf-8").strip().splitlines()[-1]
+        self.assertEqual(self.sample_exp_out(p_hello_world_sample), last_line)
+
+    @skipIf(not platform.startswith("linux"), "The shared library's file name is for Linux.")
+    @skipIf(which("cmake") is None, "Requires cmake.")
+    def test_cmake_shared(self):
+        """Install zcbor as a shared library in lib64, and use it in an app.
+
+        Check that the library's file names have the version."""
+        version = (p_root / "zcbor" / "VERSION").read_text(encoding="utf-8").strip()
+        major_minor = ".".join(version.split(".")[:2])
+        with TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            install = tmp / "install"
+            lib = install / "lib64"
+            options = ["-DZCBOR_BUILD_SHARED=ON", "-DCMAKE_INSTALL_LIBDIR=lib64"]
+            self.cmake_install(tmp / "build", install, options)
+            self.assertTrue((lib / "libzcbor.so").exists())
+            self.assertTrue((lib / f"libzcbor.so.{major_minor}").exists())
+            self.assertTrue((lib / f"libzcbor.so.{version}").exists())
+            self.assertTrue((lib / "cmake" / "zcbor" / "zcborConfig.cmake").exists())
+            self.assertFalse((lib / "libzcbor.a").exists())
+            self.assertFalse((install / "lib").exists())
+            # find_package() does not look in lib64 on Debian-based Linux.
+            self.cmake_app_run(tmp / "app", install, options=[f"-Dzcbor_DIR={lib / 'cmake' / 'zcbor'}"])
+
+    @skipIf(platform.startswith("win"), "Skip on Windows because the samples' paths differ.")
+    @skipIf(which("cmake") is None, "Requires cmake.")
+    @skipIf(which("zcbor") is None, "Requires zcbor, which the pet sample runs.")
+    def test_cmake_samples(self):
+        """Check that the samples are built only with -DZCBOR_BUILD_SAMPLES=ON, and that they run.
+
+        Check that the samples get the library's configuration options, and that they also
+        work with ZCBOR_CANONICAL, and with BUILD_SHARED_LIBS, which makes the pet sample's
+        library a shared library that links to the static zcbor library."""
+        with TemporaryDirectory() as tmpdir:
+            build = Path(tmpdir) / "build"
+            self.popen_test(["cmake", "-B", build, "."], cwd=p_root)
+            self.assertFalse((build / "samples").exists())
+            options = [
+                "-DZCBOR_BUILD_SAMPLES=ON",
+                "-DZCBOR_ASSERTS=ON",
+                "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+            ]
+            for extra in ([], ["-DZCBOR_CANONICAL=ON", "-DBUILD_SHARED_LIBS=ON"]):
+                with self.subTest(options=extra):
+                    self.popen_test(["cmake", "-B", build, *options, *extra, "."], cwd=p_root)
+                    self.popen_test(["cmake", "--build", build])
+                    for entry in loads((build / "compile_commands.json").read_text(encoding="utf-8")):
+                        self.assertIn("-DZCBOR_ASSERTS", entry["command"], entry["file"])
+                    for sample in (p_hello_world_sample, p_pet_sample):
+                        app = build / "samples" / sample.name / f"sample_{sample.name}"
+                        with self.subTest(sample=sample.name):
+                            output, _ = self.popen_test([app])
+                            self.assertEqual(self.sample_exp_out(sample), output.decode("utf-8").strip())
 
     def test_pet_regenerate(self):
         """Check the zcbor-generated code for the "pet" sample"""

@@ -130,7 +130,7 @@ Name                      | Description
 `ZCBOR_VERBOSE`           | Print log messages on encoding/decoding errors (`zcbor_log()`), and also a trace message (`zcbor_trace()`) for each decoded value, and in each generated function (when using code generation).
 `ZCBOR_ASSERTS`           | Enable asserts (`zcbor_assert()`). When they fail, the assert statements instruct the current function to return a `ZCBOR_ERR_ASSERTION` error. If `ZCBOR_VERBOSE` is enabled, a message is printed.
 `ZCBOR_STOP_ON_ERROR`     | Enable the `stop_on_error` functionality. Note that it also has to be enabled in the state variable (`state->constant_state->stop_on_error`). This makes all zcbor functions abort their execution if called when an error has already happened.
-`ZCBOR_BIG_ENDIAN`        | All decoded values are returned as big-endian. The default is little-endian.
+`ZCBOR_BIG_ENDIAN`        | All decoded values are returned as big-endian. The default is little-endian. `ZCBOR_BIG_ENDIAN` must match the target's byte order, so the [CMake build](#using-standard-cmake) enables it by default for big-endian targets.
 `ZCBOR_MAP_SMART_SEARCH`  | Applies to decoding of unordered maps. When enabled, a flag is kept for each element in an array, ensuring it is not processed twice. If disabled, a count is kept for map as a whole. Enabling increases code size and memory usage, and requires the state variable to possess the memory necessary for the flags.
 `ZCBOR_FRAGMENTS`         | Enable functions for decoding and encoding byte and text strings in fragments.
 `ZCBOR_MAX_SKIP_DEPTH`    | The maximum nesting depth of lists and maps that `zcbor_any_skip()` will skip (default 8). Deeper nesting makes it fail with `ZCBOR_ERR_MAX_DEPTH`. This bounds the recursion, and thereby the stack usage, when skipping untrusted data. `zcbor_any_skip()` is also used when searching unordered maps, and for `any` in generated decoding code. Unlike the other options, this one takes a value, e.g. `ZCBOR_MAX_SKIP_DEPTH=16`.
@@ -320,10 +320,14 @@ The zcbor repository root includes a standard `CMakeLists.txt` file that can be 
 
 ```sh
 mkdir build
-cmake -B build .
-cmake --build build
-cmake --install build
+cmake -B build -DCMAKE_BUILD_TYPE=Release .
+cmake --build build --config Release
+cmake --install build --config Release
 ```
+
+`-DZCBOR_BUILD_SHARED=ON` builds a shared library instead of a static one, and `-DZCBOR_BUILD_SAMPLES=ON` also builds the [samples](samples) (the pet sample runs zcbor, so it needs zcbor installed with `pip install zcbor`, or Python with the packages in `scripts/requirements-base.txt`).
+Shared libraries built with different [configuration](#configuration) options are not necessarily binary compatible with each other, because some options (e.g. `ZCBOR_FRAGMENTS`) change the layout of structs.
+CMake 3.15 or newer is needed.
 
 Alternatively, a convenience script `scripts/build_zcbor.sh` is provided which configures, builds and installs into a `$(pwd)/install` directory. A user-provided prefix can also be specified (e.g. `./scripts/build_zcbor.sh ~/local`) to override the default installation directory.
 
