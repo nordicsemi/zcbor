@@ -2901,6 +2901,19 @@ class TestUnicodeEscape(TestCase):
                 with self.assertRaises(zcbor.CddlValidationError):
                     cddl_res.my_types["foo"].validate_obj(invalid)
 
+    def test_surrogate_pairs(self):
+        """Escaped surrogate pairs in the whole range D800-DBFF, DC00-DFFF are combined."""
+        for escaped, char in (
+            (r"\uD800\uDC00", "\U00010000"),
+            (r"\ud83d\ude00", "\U0001f600"),
+            (r"\uDBFF\uDFFF", "\U0010ffff"),
+        ):
+            with self.subTest(escaped=escaped):
+                cddl_res = zcbor.DataTranslator.from_cddl(
+                    cddl_string=f'foo = "{escaped}"', default_max_qty=16
+                )
+                self.assertEqual(char, cddl_res.my_types["foo"].resolved_value)
+
 
 class TestFuncPointer(PopenTest, TempdTest):
     def test_func_pointer(self):
