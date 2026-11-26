@@ -483,7 +483,7 @@ def process_unicode_escape_sequences(escaped_str):
         lambda m: create_unicode_escape(int(m.group(1), 16)), step2
     )
     # Resolve surrogates since they are not supported in Python or C: "\uD8YY\uDCYY" -> "\U00XXXXXX"
-    step4 = getrp(r"\\u([dD]8[\d,a-f,A-F]{2})\\u([dD][cC][\d,a-f,A-F]{2})").sub(
+    step4 = getrp(r"\\u([dD][89abAB][\d,a-f,A-F]{2})\\u([dD][c-fC-F][\d,a-f,A-F]{2})").sub(
         lambda m: resolve_surrogates(m.group(0)), step3
     )
     return step4

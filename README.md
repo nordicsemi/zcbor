@@ -268,7 +268,7 @@ In code generation, characters that are escaped in the CDDL will be escaped in t
 
 When using the script to handle YAML/JSON, input YAML/JSON data can contain escaped characters as supported in those standards, which will be handled as equivalent to the non-escaped characters.
 
-Surrogate pairs are allowed in CDDL (as `\uD8xx\uDCxx`), and will be converted to their proper representation internally.
+Surrogate pairs are allowed in CDDL (as `\uXXXX\uYYYY`, where XXXX is D800-DBFF and YYYY is DC00-DFFF), and will be converted to their proper representation internally.
 
 Code generation
 ===============
