@@ -1,3 +1,19 @@
+# zcbor v. 0.9.3 (2026-12-01)
+
+This is a bugfix release on top of 0.9.2.
+
+Any new bugs, requests, or missing features should be reported as [Github issues](https://github.com/NordicSemiconductor/zcbor/issues).
+
+## Bugfixes:
+
+ * zcbor.py: Support cbor2 6.x. The `<6.0.0` limit on `cbor2` that 0.9.2 added is removed, and cbor2 5.x is still supported.
+   * With cbor2 6.x, maps and lists inside tags are decoded as frozendicts and tuples. The frozendict type is available as `zcbor.zfrozendict`.
+ * zcbor.py: Fix `zcbor validate` and `zcbor convert` failing to read a CBOR input file, with `ValueError: binary mode doesn't take an encoding argument`. Reading YAML, JSON or cborhex files, or CBOR from stdin, was not affected.
+ * zcbor.py: Fix `zcbor validate`, `zcbor convert` and the Python API accepting negative integers for `uint`. Like the generated decoding code, they now reject such data. This also fixes validation of CDDL like `[+uint, +nint]`, which always failed before.
+ * zcbor.py: Fix validation of data where a map is used as a map key, e.g. for `{{uint => uint} => uint}`, which always failed before.
+ * zcbor.py: Fix the size check in the generated encoding code for `bstr .cbor T .size ...` when `T` is one of the types given with `-t`. The check read an uninitialized length, so encoding could fail for a valid string, or accept a string of the wrong size. The compiler could also warn that `tmp_str.len` may be used uninitialized.
+
+
 # zcbor v. 0.9.2 (2026-11-12)
 
 This is a bugfix release on top of 0.9.1.
