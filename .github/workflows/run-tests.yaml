@@ -256,16 +256,20 @@ jobs:
 
     - name: Rename fuzz failures
       if: ${{ failure() }}
-      working-directory: tests/fuzz/build-afl/output/default/crashes/
+      working-directory: tests/fuzz
       run: |
-        for i in ./* ; do mv "$i" "${i//:/_}_1"; done
+        # Does nothing if afl-fuzz didn't get to create its output directory.
+        shopt -s nullglob
+        for i in build-afl/output/*/crashes/* build-afl/output/*/hangs/* ; do mv "$i" "${i//:/_}_1"; done
 
     - name: Upload fuzz failures
       if: ${{ failure() }}
       uses: actions/upload-artifact@v4
       with:
         name: fuzz-failures
-        path: tests/fuzz/build-afl/output/default/crashes/
+        path: |
+          tests/fuzz/build-afl/output/*/crashes/
+          tests/fuzz/build-afl/output/*/hangs/
 
     - name: Upload release files
       uses: actions/upload-artifact@v4
