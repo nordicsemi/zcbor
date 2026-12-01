@@ -916,5 +916,36 @@ class TestSimpleValueValidation(TestCase):
                 self.assertTrue(self.translator(cddl).validate_str(bytes.fromhex(cbor_hex)))
 
 
+class TestMapInKey(TestCase):
+    """cbor2 decodes maps in keys as frozen dicts, which must be accepted as maps."""
+
+    cddl = """
+        Tagged = #6.48({uint => uint})
+        MapKey = {{uint => uint} => uint}
+        ListKey = {[{uint => uint}] => uint}
+        TaggedKey = {Tagged => uint}
+    """
+
+    def test_map_in_key(self):
+        my_types = zcbor.DataTranslator.from_cddl(cddl_string=self.cddl, default_max_qty=16).my_types
+        for type_name, data in (
+            ("MapKey", "a1a1010203"),  # {{1: 2}: 3}
+            ("ListKey", "a181a1010203"),  # {[{1: 2}]: 3}
+            ("TaggedKey", "a1d830a1010203"),  # {48({1: 2}): 3}
+        ):
+            with self.subTest(type_name=type_name, data=data):
+                self.assertTrue(my_types[type_name].validate_str(bytes.fromhex(data)))
+        for type_name, data in (
+            ("MapKey", "a1a101613303"),  # {{1: "3"}: 3}
+            ("MapKey", "a1a101026133"),  # {{1: 2}: "3"}
+            ("MapKey", "a10102"),  # {1: 2}
+            ("ListKey", "a1810102"),  # {[1]: 2}
+            ("TaggedKey", "a1a1010203"),  # {{1: 2}: 3}
+        ):
+            with self.subTest(type_name=type_name, data=data):
+                with self.assertRaises(zcbor.CddlValidationError):
+                    my_types[type_name].validate_str(bytes.fromhex(data))
+
+
 if __name__ == "__main__":
     main()
