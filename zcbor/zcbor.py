@@ -1490,8 +1490,11 @@ class DataTranslator(CddlXcoder):
         """Check that the decoded object has the correct type."""
         if self.type not in ["OTHER", "GROUP", "UNION"]:
             exp_type = self._expected_type()
+            # cbor2 < 6 decodes simple values to CBORSimpleValue, which is a subclass of tuple, so
+            # it must not be taken as an array.
+            simple_as_list = self.type == "LIST" and isinstance(obj, CBORSimpleValue)
             self._decode_assert(
-                isinstance(obj, exp_type),
+                isinstance(obj, exp_type) and not simple_as_list,
                 f"{str(self)}: Wrong type ({type(obj)}) of {str(obj)}, expected {str(exp_type)}")
             if self.type in ["INT", "UINT", "NINT"]:
                 # cbor2 gives a Python int for both uint and nint, and bool is a subclass of int, so
