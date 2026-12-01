@@ -691,6 +691,22 @@ file header"""
         self.do_test_file_header()
         self.do_test_file_header(from_file=True)
 
+    def test_cbor_file(self):
+        """Write a .cbor file, and read it back, with and without --input-as."""
+        tempd = Path(mkdtemp())
+        self.addCleanup(rmtree, tempd)
+        p_cbor = tempd / "example0.cbor"
+        exp_cbor = bytes.fromhex(p_test_vectors12[0].read_text(encoding="utf-8"))
+        self.popen_test(self.get_std_args(p_test_vectors12[0]) + ["--output", str(p_cbor)])
+        self.assertEqual(exp_cbor, p_cbor.read_bytes())
+
+        for input_as in ([], ["--input-as", "cbor"]):
+            with self.subTest(input_as=input_as):
+                self.popen_test(self.get_std_args(p_cbor, cmd="validate") + input_as)
+                stdout, _ = self.popen_test(
+                    self.get_std_args(p_cbor) + input_as + ["--output", "-", "--output-as", "cborhex"])
+                self.assertEqual(exp_cbor, bytes.fromhex(stdout.decode("utf-8")))
+
 
 class TestOptional(TestCase):
     def test_optional_0(self):
