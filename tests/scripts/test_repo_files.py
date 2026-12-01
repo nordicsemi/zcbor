@@ -8,7 +8,11 @@ from unittest import TestCase, main, skipIf, SkipTest
 from pathlib import Path
 from re import search, S, compile
 from urllib import request
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
+from http import HTTPStatus
+from http.client import HTTPException, RemoteDisconnected
+from unittest.mock import patch, Mock
+from time import sleep
 from argparse import ArgumentParser
 from subprocess import Popen, check_output, PIPE, run
 from pycodestyle import StyleGuide
@@ -156,13 +160,23 @@ class TestDocs(TestCase):
 
         self.link_regex = compile(r'\[.*?\]\((?P<link>.*?)\)')
 
-    def check_code(self, link, codes):
-        """Check the status code of a URL link. Assert if not 200 (OK)."""
-        try:
-            call = request.urlopen(link)
-            code = call.getcode()
-        except HTTPError as e:
-            code = e.code
+    def check_code(self, link, codes, backoff_time=20, max_attempts=5):
+        """Check the status code of a URL link, and retry temporary errors."""
+        for attempt in range(max_attempts):
+            try:
+                code = request.urlopen(link).getcode()
+                break
+            except HTTPError as e:
+                code = e.code
+                # Too many requests, or a server error, which is often temporary.
+                retry = code == HTTPStatus.TOO_MANY_REQUESTS or code >= 500
+            except (OSError, HTTPException):
+                # Failed connection, e.g. a URLError, or the server closing the connection.
+                code = HTTPStatus.SERVICE_UNAVAILABLE
+                retry = True
+            if not retry or attempt == max_attempts - 1:
+                break
+            sleep(backoff_time)
         codes.append((link, code))
 
     def do_test_links(self, path, allow_local=True):
@@ -216,6 +230,30 @@ class TestDocs(TestCase):
 
     def test_pypi_readme(self):
         self.do_test_links(p_pypi_readme, allow_local=False)
+
+    def test_check_code_retry(self):
+        """Temporary errors are retried, and other errors are not."""
+        link = "https://github.com/NordicSemiconductor/zcbor"
+        response = Mock(getcode=Mock(return_value=HTTPStatus.OK))
+
+        def http_error(code):
+            return HTTPError(link, code, "", None, None)
+
+        for errors, code, tries in (
+            ([http_error(HTTPStatus.TOO_MANY_REQUESTS)], HTTPStatus.OK, 2),
+            ([http_error(HTTPStatus.SERVICE_UNAVAILABLE)] * 2, HTTPStatus.OK, 3),
+            ([http_error(HTTPStatus.BAD_GATEWAY), URLError("Reset")], HTTPStatus.OK, 3),
+            ([RemoteDisconnected("Closed"), ConnectionResetError()], HTTPStatus.OK, 3),
+            ([http_error(HTTPStatus.NOT_FOUND)], HTTPStatus.NOT_FOUND, 1),
+            ([URLError("No connection")] * 5, HTTPStatus.SERVICE_UNAVAILABLE, 5),
+        ):
+            with self.subTest(errors=errors):
+                codes = []
+                with patch("urllib.request.urlopen", side_effect=errors + [response]) as urlopen:
+                    with patch(f"{__name__}.sleep"):
+                        self.check_code(link, codes)
+                self.assertEqual(codes, [(link, code)])
+                self.assertEqual(urlopen.call_count, tries)
 
     @skipIf(list(map(version_int, python_version_tuple())) < [3, 10, 0],
             "Skip on Python < 3.10 because of different wording in argparse output.")
