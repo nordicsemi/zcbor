@@ -3597,6 +3597,33 @@ class TestBstrValidation(TestCase):
                     cddl_res.my_types["foo"].validate_obj(invalid)
 
 
+class TestSimpleValueValidation(TestCase):
+    def translator(self, cddl):
+        return zcbor.DataTranslator.from_cddl(cddl_string=cddl, default_max_qty=16).my_types["T"]
+
+    def test_simple_value_is_not_a_list(self):
+        # cbor2 < 6 decodes simple values to a subclass of tuple.
+        for cddl, cbor_hex in (
+            ("T = [uint]", "f0"),
+            ("T = [*uint]", "f0"),
+            ("T = [*uint]", "f8ff"),
+            ("T = [a: [*uint]]", "81f0"),
+            ("T = {[*uint] => uint}", "a1f001"),
+        ):
+            with self.subTest(cddl=cddl, cbor_hex=cbor_hex):
+                with self.assertRaises(zcbor.CddlValidationError):
+                    self.translator(cddl).validate_str(bytes.fromhex(cbor_hex))
+
+    def test_list_accepts_list(self):
+        for cddl, cbor_hex in (
+            ("T = [uint]", "8110"),
+            ("T = [a: [*uint]]", "8180"),
+            ("T = {[*uint] => uint}", "a1811001"),
+        ):
+            with self.subTest(cddl=cddl, cbor_hex=cbor_hex):
+                self.assertTrue(self.translator(cddl).validate_str(bytes.fromhex(cbor_hex)))
+
+
 class TestRangeBoundDefinedLater(PopenTest, TempdTest):
     """Range bounds can name types defined later, including in the prelude, which comes last."""
 
