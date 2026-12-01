@@ -52,8 +52,7 @@ runs:
       if: ${{ inputs.zephyr_toolchain == 'zephyr' }}
       shell: sh
       run: |
-        wget -nv https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v$ZEPHYR_SDK_VERSION/zephyr-sdk-${ZEPHYR_SDK_VERSION}_linux-x86_64_minimal.tar.xz
-        wget -nv -O - https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v$ZEPHYR_SDK_VERSION/sha256.sum | shasum --check --ignore-missing
+        "$GITHUB_ACTION_PATH/download_sdk.sh" $ZEPHYR_SDK_VERSION zephyr-sdk-${ZEPHYR_SDK_VERSION}_linux-x86_64_minimal.tar.xz
         tar -xf zephyr-sdk-${ZEPHYR_SDK_VERSION}_linux-x86_64_minimal.tar.xz
         mv zephyr-sdk-$ZEPHYR_SDK_VERSION zephyr-sdk
         west update cmsis_6
@@ -63,8 +62,7 @@ runs:
       shell: sh
       run: |
         sudo apt install qemu-system-arm
-        wget -nv https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v$ZEPHYR_SDK_VERSION/toolchain_gnu_linux-x86_64_arm-zephyr-eabi.tar.xz
-        wget -nv -O - https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v$ZEPHYR_SDK_VERSION/sha256.sum | shasum --check --ignore-missing
+        "$GITHUB_ACTION_PATH/download_sdk.sh" $ZEPHYR_SDK_VERSION toolchain_gnu_linux-x86_64_arm-zephyr-eabi.tar.xz
         mkdir -p zephyr-sdk/gnu
         tar -xf toolchain_gnu_linux-x86_64_arm-zephyr-eabi.tar.xz -C zephyr-sdk/gnu
 
@@ -73,8 +71,7 @@ runs:
       shell: sh
       run: |
         sudo apt install qemu-system-mips
-        wget -nv https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v$ZEPHYR_SDK_VERSION/toolchain_gnu_linux-x86_64_mips-zephyr-elf.tar.xz
-        wget -nv -O - https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v$ZEPHYR_SDK_VERSION/sha256.sum | shasum --check --ignore-missing
+        "$GITHUB_ACTION_PATH/download_sdk.sh" $ZEPHYR_SDK_VERSION toolchain_gnu_linux-x86_64_mips-zephyr-elf.tar.xz
         mkdir -p zephyr-sdk/gnu
         tar -xf toolchain_gnu_linux-x86_64_mips-zephyr-elf.tar.xz -C zephyr-sdk/gnu
 

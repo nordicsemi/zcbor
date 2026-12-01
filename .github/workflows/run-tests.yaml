@@ -14,6 +14,7 @@ jobs:
   merge-test-1:
     runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false
       matrix:
         platform: ["native_sim", "native_sim/native/64", "mps2/an521/cpu0"]
         asserts: ["", "-x VERBOSE=ON -x ASSERTS=ON"]
@@ -35,6 +36,7 @@ jobs:
   merge-test-1-win:
     runs-on: windows-latest
     strategy:
+      fail-fast: false
       matrix:
         platform: ["mps2/an521/cpu0"]
         asserts: [""]
@@ -71,12 +73,26 @@ jobs:
     - name: Install Zephyr SDK (ARM)
       run: |
         $client = new-object System.Net.WebClient
-        $client.DownloadFile("https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v$env:ZEPHYR_SDK_VERSION/zephyr-sdk-${env:ZEPHYR_SDK_VERSION}_windows-x86_64_minimal.7z", "$pwd\zephyr-sdk-${env:ZEPHYR_SDK_VERSION}_windows-x86_64_minimal.7z")
+        # GitHub's download server sometimes rejects a request, so try each download a few times.
+        function Get-SdkFile($name, $path) {
+          $url = "https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v$env:ZEPHYR_SDK_VERSION/$name"
+          for ($try = 1; ; $try++) {
+            try {
+              $client.DownloadFile($url, $path)
+              return
+            } catch {
+              if ($try -ge 5) { throw "Downloading $url failed $try times: $_" }
+              Write-Host "Downloading $url failed (try $try of 5): $_ Retrying in 10 seconds."
+              Start-Sleep -Seconds 10
+            }
+          }
+        }
+        Get-SdkFile "zephyr-sdk-${env:ZEPHYR_SDK_VERSION}_windows-x86_64_minimal.7z" "$pwd\zephyr-sdk-${env:ZEPHYR_SDK_VERSION}_windows-x86_64_minimal.7z"
         7z x $pwd\zephyr-sdk-${env:ZEPHYR_SDK_VERSION}_windows-x86_64_minimal.7z
         Rename-Item -Path zephyr-sdk-${env:ZEPHYR_SDK_VERSION} -NewName zephyr-sdk
         New-Item -ItemType Directory -Path zephyr-sdk\gnu
         cd zephyr-sdk\gnu
-        $client.DownloadFile("https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v$env:ZEPHYR_SDK_VERSION/toolchain_gnu_windows-x86_64_arm-zephyr-eabi.7z", "$pwd\toolchain_windows-x86_64_arm-zephyr-eabi.7z")
+        Get-SdkFile "toolchain_gnu_windows-x86_64_arm-zephyr-eabi.7z" "$pwd\toolchain_windows-x86_64_arm-zephyr-eabi.7z"
         7z x $pwd\toolchain_windows-x86_64_arm-zephyr-eabi.7z
 
     - name: Run Twister
@@ -260,6 +276,7 @@ jobs:
   release-test-3:
     runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false
       matrix:
         python-version: ['3.12']
         asserts: ["", "-x VERBOSE=ON -x ASSERTS=ON"]
