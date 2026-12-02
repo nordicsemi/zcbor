@@ -16,8 +16,8 @@ usage() {
     echo "  --no-pypi    Don't upload the release files to PyPI."
     echo "  base branch  The branch the release commit is pushed to (default: main),"
     echo "               e.g. a release branch for a backport release."
-    echo "Example: $0 0.1.0 123456 origin zcbor-release-0.1.0.zip"
-    echo "Example: $0 --no-pypi 0.8.3 123456 origin zcbor-release-0.8.3.zip release/0.8.3"
+    echo "Example: $0 0.1.0 1234abcd origin zcbor-release-0.1.0-1234abcd.zip"
+    echo "Example: $0 --no-pypi 0.8.3 1234abcd origin zcbor-release-0.8.3-1234abcd.zip release/0.8.3"
 }
 
 pypi=true

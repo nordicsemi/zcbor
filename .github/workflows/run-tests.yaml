@@ -207,8 +207,13 @@ jobs:
     - name: Checkout the code
       uses: actions/checkout@v7
 
-    - name: Read zcbor version
-      run: echo "ZCBOR_VERSION=$(cat zcbor/VERSION)" >> $GITHUB_ENV
+    - name: Read zcbor version and the tested commit
+      env:
+        # On pull requests, the PR's head commit, not the merge commit that GitHub checks out.
+        HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      run: |
+        echo "ZCBOR_VERSION=$(cat zcbor/VERSION)" >> $GITHUB_ENV
+        echo "TESTED_SHA=${HEAD_SHA::8}" >> $GITHUB_ENV
 
     - name: Install zcbor
       uses: ./.github/actions/install_zcbor
@@ -273,7 +278,7 @@ jobs:
     - name: Upload release files
       uses: actions/upload-artifact@v7
       with:
-        name: zcbor-release-${{ env.ZCBOR_VERSION }}
+        name: zcbor-release-${{ env.ZCBOR_VERSION }}-${{ env.TESTED_SHA }}
         path: dist/*
 
   release-test-2-libfuzzer:
