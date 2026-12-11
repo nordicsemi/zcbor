@@ -519,6 +519,9 @@ class CddlParser:
         # The value of the data item. Has different meaning for different
         # types.
         self.value = None
+        # The same as self.value, except that the escape sequences of a string literal are
+        # resolved into characters.
+        self.resolved_value = None
         self.max_value = None  # Maximum value. Only used for numbers and bools.
         self.min_value = None  # Minimum value. Only used for numbers and bools.
         self.max_value_inclusive = True  # Whether the max value is inclusive. Only used for numbers
@@ -1145,10 +1148,12 @@ class CddlParser:
             self.value = self.value.lstrip("$")
             self.is_socket = True
 
+        self.resolved_value = self.value
         if self.type in ["BSTR", "TSTR"]:
             if value is not None:
                 self.value = process_unicode_escape_sequences(value)
-                self.size = len(resolve_unicode_escape_sequences(self.value))
+                self.resolved_value = resolve_unicode_escape_sequences(self.value)
+                self.size = len(self.resolved_value)
         if self.type in ["UINT", "NINT"]:
             if value is not None:
                 self.size = sizeof(value)
@@ -1179,7 +1184,7 @@ class CddlParser:
         if (self_unp.type != other.type) or (self_unp.modifiers.keys() != other.modifiers.keys()):
             return False
         if self_unp.type in ["INT", "UINT", "NINT", "FLOAT", "BSTR", "TSTR", "BOOL", "NIL", "UNDEF"]:
-            return self_unp.value == other.value
+            return self_unp.resolved_value == other.resolved_value
         if self_unp.type in ["GROUP", "LIST", "MAP"]:
             if len(self_unp.value) != len(other.value):
                 return False

@@ -3631,6 +3631,19 @@ class OtherTests(TestCase):
         cp_from_cddl("foo = ?(false / 0) .default false").my_types["foo"]
         cp_from_cddl("foo = ?(false / 0) .default 0").my_types["foo"]
 
+    def test_default_escaped_string(self):
+        """A string .default matches the union choice with the same characters, also when they
+        are written with different escape sequences."""
+        for cls in (zcbor.CddlParser, zcbor.DataTranslator):
+            for cddl in (
+                'foo = ?("b" / "A") .default "\\u0041"',
+                'foo = ?("b" / "\u00e6") .default "\\u{e6}"',
+                "foo = ?('b' / '\\n') .default '\\u000a'",
+            ):
+                with self.subTest(cls=cls.__name__, cddl=cddl):
+                    parsed = cls.from_cddl(cddl_string=cddl).my_types["foo"]
+                    self.assertIs(parsed.value[1], parsed.default)
+
     def test_nested_map_tstr_keys1(self):
         cddl = """foo = {"map1": {"map2": uint, "map3": uint}}"""
         parsed = cp_from_cddl(cddl).my_types["foo"]
