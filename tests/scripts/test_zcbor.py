@@ -2718,6 +2718,20 @@ class TestUnicodeEscape(TestCase):
 
         cddl.from_json(test_json)
 
+    def test_escaped_backslash_eq(self):
+        """A .eq string with an escaped backslash matches data with a backslash."""
+        bs = "\\"
+        for cddl, valid, invalid in (
+            (r'foo = tstr .eq "\\n"', bs + "n", "\n"),
+            (r'foo = tstr .eq "a\\b"', "a" + bs + "b", "a\b"),
+            (r'foo = tstr .eq "\u005cn"', bs + "n", "\n"),
+        ):
+            with self.subTest(cddl=cddl):
+                cddl_res = zcbor.DataTranslator.from_cddl(cddl_string=cddl, default_max_qty=1)
+                cddl_res.my_types["foo"].validate_obj(valid)
+                with self.assertRaises(zcbor.CddlValidationError):
+                    cddl_res.my_types["foo"].validate_obj(invalid)
+
 
 class TestFuncPointer(PopenTest, TempdTest):
     def test_func_pointer(self):

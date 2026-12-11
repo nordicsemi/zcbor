@@ -2058,16 +2058,6 @@ class DataTranslator(CddlXcoder):
             self.stored_id = getrp(r"\A_").sub("f_", self.get_base_name())
         return self.stored_id
 
-    def set_value(self, value_generator):
-        """Override set_value to resolve all escape sequences from CDDL string literals
-
-        In general, we keep the escape sequences so they can be used when generating C code, but
-        in this class we need to resolve them to make comparisons correct."""
-
-        super().set_value(value_generator)
-        if self.type in ["TSTR", "BSTR"] and self.value is not None:
-            self.value = resolve_unicode_escape_sequences(self.value)
-
     def _decode_assert(self, test, msg=""):
         """Check a condition and raise a CddlValidationError if not."""
         if not test:
@@ -2153,12 +2143,12 @@ class DataTranslator(CddlXcoder):
             self.type in ["UINT", "INT", "NINT", "FLOAT", "TSTR", "BSTR", "BOOL"]
             and self.value is not None
         ):
-            value = self.value
+            value = self.resolved_value
             if self.type == "BSTR":
-                value = self.value.encode("utf-8")
+                value = value.encode("utf-8")
             self._decode_assert(
-                self.value == obj,
-                lambda: f"{obj} should have value {self.value} according to {self.var_name()}",
+                self.resolved_value == obj,
+                lambda: f"{obj} should have value {self.resolved_value} according to {self.var_name()}",
             )
         if self.type in ["UINT", "INT", "NINT", "FLOAT"]:
             if self.min_value is not None:
