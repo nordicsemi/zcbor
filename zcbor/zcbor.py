@@ -516,9 +516,12 @@ def process_unicode_escape_sequences(escaped_str):
 
     def process_escape(m):
         r"""Minimize a unicode escape if possible: "\u{XX}", "\u00XX" or "\U000000XX" -> "\xXX",
-        and "\u{XXXX}" or "\U0000XXXX" -> "\uXXXX". Return other escapes unchanged."""
+        and "\u{XXXX}" or "\U0000XXXX" -> "\uXXXX". Resolve "\/" into "/", since Python's
+        unicode-escape codec doesn't know it. Return other escapes unchanged."""
         code_point = m.group(1) or m.group(2) or m.group(3)
-        return create_unicode_escape(int(code_point, 16)) if code_point else m.group(0)
+        if code_point:
+            return create_unicode_escape(int(code_point, 16))
+        return "/" if m.group(0) == r"\/" else m.group(0)
 
     step1 = getrp(rf"\\(?:u\{{({hex_digit}+)\}}|u({hex_digit}{{4}})|U({hex_digit}{{8}})|.)").sub(
         process_escape, escaped_str

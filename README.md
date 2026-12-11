@@ -260,7 +260,7 @@ String literals in CDDL files can contain unicode escape sequences as described 
  - 16-bit: "\uXXXX"
  - 32-bit: "\U00XXXXXX"
  - variable-length: "\u{XXXX}"
- - characters, e.g.: "\\ \n \t \""
+ - characters, e.g.: "\\ \/ \n \t \""
 
 As an example, the CDDL 'Foo = "\U0001F000\u{72}"' (equivalent to 'Foo = "🀀H"') will expect the CBOR data `65f09f808072`.
 
