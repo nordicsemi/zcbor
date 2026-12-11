@@ -112,6 +112,7 @@ set(py_command
   ExactCountUnion
   ExactCountRepUnion
   ExactCountVar
+  EscapedStrings
   -e
   ${bit_arg}
   --short-names

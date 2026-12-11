@@ -133,6 +133,7 @@ set(py_command
     ExactCountUnion
     ExactCountRepUnion
     ExactCountVar
+    EscapedStrings
   --decode
   --git-sha-header
   --short-names

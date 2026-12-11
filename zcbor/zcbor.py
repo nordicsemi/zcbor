@@ -377,6 +377,27 @@ def mult_or_none(it, default=None):
     return or_none(it, prod, default=default)
 
 
+def c_str_literal(string):
+    """Return a C string literal that contains the UTF-8 encoding of string.
+
+    Bytes outside printable ASCII become 3-digit octal escapes, since the C compiler reads a
+    \\x escape until the first character that isn't a hex digit."""
+    chars = []
+    prev = None
+    for byte in string.encode("utf-8"):
+        char = chr(byte)
+        if char in '"\\':
+            chars.append("\\" + char)
+        elif char == "?" and prev == "?":
+            chars.append("\\?")  # Avoid trigraphs like ??=
+        elif 0x20 <= byte < 0x7F:
+            chars.append(char)
+        else:
+            chars.append(f"\\{byte:03o}")
+        prev = char
+    return '"' + "".join(chars) + '"'
+
+
 def assign_tmp_str(value):
     """Assign the `value` to a temporary string structure."""
     assert value is not None, "Value cannot be None."
@@ -508,7 +529,7 @@ def process_unicode_escape_sequences(escaped_str):
     r"""Process all supported unicode escape sequences in a string.
 
     This will not resolve them into the characters, but convert the escape sequences into a
-    consistent format that can be used in Python and C.
+    consistent format that resolve_unicode_escape_sequences() can resolve.
     Each regex below reads one whole escape sequence at a time, from left to right, so the
     second backslash of an escaped backslash (\\) is never read as the start of an escape."""
 
@@ -4071,16 +4092,19 @@ class CodeGenerator(CddlXcoder):
         return ""
 
     def val_to_lit(self, value):
-        """Convert value to string with appropriate suffix."""
+        """Convert value to a C literal, with the appropriate suffix for numbers.
+
+        For strings, value must be the resolved string, i.e. without escape sequences."""
+        if self.type in ["TSTR", "BSTR"]:
+            return c_str_literal(value)
         value_str = val_to_str(value)
-        literal = f"{value_str}{self.value_suffix(value_str)}"
-        return f'"{literal}"' if self.type in ["TSTR", "BSTR"] else literal
+        return f"{value_str}{self.value_suffix(value_str)}"
 
     defines = {
         "MIN_VAL": lambda m_self: m_self.min_value,
         "MAX_VAL": lambda m_self: m_self.max_value,
-        "DEFAULT_VAL": lambda m_self: m_self.val_to_lit(m_self.default.value),
-        "VAL": lambda m_self: m_self.val_to_lit(m_self.value),
+        "DEFAULT_VAL": lambda m_self: m_self.val_to_lit(m_self.default.resolved_value),
+        "VAL": lambda m_self: m_self.val_to_lit(m_self.resolved_value),
         "MSK": lambda m_self: " | ".join(
             f"(1 << {c.enum_var_name()})" for c in m_self.my_control_groups[m_self.bits.value].value
         ),

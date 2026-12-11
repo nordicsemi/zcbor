@@ -3037,7 +3037,7 @@ ZTEST(cbor_encode_test3, test_cbor_bstr_list)
 
 /* Encode input, and check that the result is exactly exp_payload. */
 #define CHECK_ENCODE(type, input, exp_payload) do { \
-	uint8_t payload[50]; \
+	uint8_t payload[80]; \
 	size_t num_encode; \
 	int ret = cbor_encode_##type(payload, sizeof(payload), input, &num_encode); \
 	zassert_equal(ZCBOR_SUCCESS, ret, #exp_payload ": %d\n", ret); \
@@ -3207,6 +3207,59 @@ ZTEST(cbor_encode_test3, test_exact_count_var)
 	};
 
 	CHECK_ENCODE(ExactCountVar, &input, exp_payload1);
+}
+
+
+/* String literals with escapes must be encoded as their UTF-8 bytes. */
+ZTEST(cbor_encode_test3, test_escaped_strings)
+{
+	/* The UTF-8 bytes of the string literals in EscapedStrings, with all optional elements. */
+	uint8_t exp_payload1[] = {LIST(D),
+		0x62, 0xc3, 0xa6, /* U+00E6 */
+		0x62, 'A', 'b',
+		0x63, 0xe2, 0x82, 0xac, /* U+20AC */
+		0x64, 0xf0, 0x9f, 0x98, 0x80, /* U+1F600, from a surrogate pair */
+		0x64, 0xf0, 0x9f, 0x98, 0x80, /* U+1F600 */
+		0x66, 0x5c, 'u', '0', '0', 'e', '6', /* A backslash, then "u00e6" */
+		0x46, 0xc3, 0xa6, 'A', 'b', 0x5c, 0x00,
+		0x62, 0xc3, 0xa6, /* With .size 2 */
+		0x64, 0xc3, 0xa6, 0xc3, 0xa6, /* With .eq */
+		0x62, 'A', 'b', /* esc_union */
+		MAP(1), 0x62, 0xc3, 0xa6, 0x43, 0xe2, 0x82, 0xac, END /* esc_map */
+		0x64, 0xc3, 0xa6, 'A', 'b', /* esc_default */
+		0x43, 0xe2, 0x82, 0xac, /* esc_bdefault */
+		END
+	};
+	/* The same, without the optional elements, and with the other union choice. */
+	uint8_t exp_payload2[] = {LIST(B),
+		0x62, 0xc3, 0xa6,
+		0x62, 'A', 'b',
+		0x63, 0xe2, 0x82, 0xac,
+		0x64, 0xf0, 0x9f, 0x98, 0x80,
+		0x64, 0xf0, 0x9f, 0x98, 0x80,
+		0x66, 0x5c, 'u', '0', '0', 'e', '6',
+		0x46, 0xc3, 0xa6, 'A', 'b', 0x5c, 0x00,
+		0x62, 0xc3, 0xa6,
+		0x64, 0xc3, 0xa6, 0xc3, 0xa6,
+		0x62, 0xc3, 0xa6, /* esc_union */
+		MAP(1), 0x62, 0xc3, 0xa6, 0x43, 0xe2, 0x82, 0xac, END
+		END
+	};
+	const uint8_t ae_ab[] = {0xc3, 0xa6, 'A', 'b'};
+	const uint8_t euro[] = {0xe2, 0x82, 0xac};
+	struct EscapedStrings input = {
+		.esc_union_choice = EscapedStrings_esc_union_x41b_tstr_c,
+		.esc_default = {.value = ae_ab, .len = sizeof(ae_ab)},
+		.esc_default_present = true,
+		.esc_bdefault = {.value = euro, .len = sizeof(euro)},
+		.esc_bdefault_present = true,
+	};
+
+	CHECK_ENCODE(EscapedStrings, &input, exp_payload1);
+	input.esc_union_choice = EscapedStrings_esc_union_xe6_tstr_c;
+	input.esc_default_present = false;
+	input.esc_bdefault_present = false;
+	CHECK_ENCODE(EscapedStrings, &input, exp_payload2);
 }
 
 
