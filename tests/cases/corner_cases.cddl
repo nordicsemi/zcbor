@@ -554,6 +554,23 @@ x = 'D\u{6f}mino\u{27}s \u{1F073} + \u{2318}' ; \u{}-escape 4 chars
 y = 'Domino\'s \uD83C\uDC73 + \u2318'         ; escape JSON-like
 z = 'Domino\'s 🁳 + ⌘'                        ; escape ' only
 
+; String literals with escapes. The C code must contain their UTF-8 bytes.
+EscapedStrings = [
+	"\u00e6",                          ; 2 bytes
+	"\u0041b",                         ; "Ab", not the single byte 0x1b
+	"\u20ac",                          ; 3 bytes
+	"\uD83D\uDE00",                    ; 4 bytes, given as a surrogate pair
+	"\U0001F600",                      ; 4 bytes
+	"\\u00e6",                         ; a backslash, then "u00e6"
+	'\u00e6\u0041b\\\u{0}',            ; a bstr with 2 + 2 + 1 + 1 bytes
+	"\u00e6" .size 2,
+	tstr .size 4 .eq "\u{e6}\u{e6}",
+	esc_union: "\u00e6" / "\u0041b",
+	esc_map: {"\u00e6" => '\u20ac'},
+	? esc_default: tstr .default "\u00e6\u0041b",
+	? esc_bdefault: bstr .default '\u20ac',
+]
+
 AmbigList = [
 	?emptylist: [],
 	intlist: *[+int],

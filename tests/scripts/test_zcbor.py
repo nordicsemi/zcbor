@@ -3285,6 +3285,32 @@ class TestUnicodeEscape(TestCase):
                 )
                 self.assertEqual(expected, cddl_res.my_types["foo"].resolved_value)
 
+    def test_c_literal(self):
+        """A string literal in the generated C code has the UTF-8 bytes of the resolved string,
+        written so that the C compiler can't read them differently."""
+        for literal, c_literal in (
+            (r'"a\"b\\c"', r'"a\"b\\c"'),
+            (r'"what??="', r'"what?\?="'),
+            (r'"a\/b"', r'"a/b"'),
+            (r'"\n\t\u0000"', r'"\012\011\000"'),
+            (r'"\u00e6Ab"', r'"\303\246Ab"'),
+            (r"'\u{41}\u{1b}b'", r'"A\033b"'),
+            (r'"\uD83D\uDE00"', r'"\360\237\230\200"'),
+        ):
+            for mode in ("decode", "encode"):
+                with self.subTest(literal=literal, mode=mode):
+                    res = zcbor.CodeGenerator.from_cddl(
+                        cddl_string=f"test = [{literal}]", mode=mode, entry_type_names=["test"]
+                    )
+                    renderer = zcbor.CodeRenderer(
+                        entry_types={mode: [res.my_types["test"]]}, modes=[mode]
+                    )
+                    self.assertIn(
+                        f"(tmp_str.value = (uint8_t *){c_literal}, "
+                        f"tmp_str.len = sizeof({c_literal}) - 1, &tmp_str)",
+                        renderer.render_c_file("x.h", mode),
+                    )
+
     def test_surrogate_pairs(self):
         """Escaped surrogate pairs in the whole range D800-DBFF, DC00-DFFF are combined."""
         for escaped, char in (

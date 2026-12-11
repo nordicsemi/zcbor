@@ -264,7 +264,7 @@ String literals in CDDL files can contain unicode escape sequences as described 
 
 As an example, the CDDL 'Foo = "\U0001F000\u{72}"' (equivalent to 'Foo = "🀀H"') will expect the CBOR data `65f09f808072`.
 
-In code generation, characters that are escaped in the CDDL will be escaped in the C string literals, while characters that are non-escaped in the CDDL will be non-escaped in the generated C code. In both cases, the characters must be non-escaped in the data.
+In code generation, the C string literals contain the UTF-8 encoding of the strings, with the escape sequences resolved, like the data. Bytes outside printable ASCII are written as octal escapes in the C code.
 
 When using the script to handle YAML/JSON, input YAML/JSON data can contain escaped characters as supported in those standards, which will be handled as equivalent to the non-escaped characters.
 
