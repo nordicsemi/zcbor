@@ -58,6 +58,11 @@ set(py_command
     CborNilUndef
     CborNestedAny
     CborSeqAny
+    CborEntryAliases
+    CborQuantNil
+    CborQuantUndef
+    CborQuantAny
+    CborNamedNoVar
     MapLength
     UnionInt1
     UnionInt2

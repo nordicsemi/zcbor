@@ -255,6 +255,31 @@ CborAny = bstr .cbor any
 CborNilUndef = [bstr .cbor nil, bstr .cbor CborUndefAlias]
 CborNestedAny = bstr .cbor (bstr .cbor any)
 CborSeqAny = [bstr .cborseq any]
+; Quantified, so the contents are checked in a separate function.
+CborQuantNil = [* bstr .cbor nil]
+CborQuantUndef = [? bstr .cbor CborUndefAlias]
+CborQuantAny = [+ bstr .cbor any]
+; Named, so the contents are checked in the type's own function.
+CborNilType = bstr .cbor nil
+CborAnyType = bstr .cbor any
+CborNamedNoVar = [CborNilType, * CborAnyType]
+
+; .size on a bstr .cbor of an entry type, whose contents are not encoded/decoded.
+CborEntrySize = [
+	opt: ? bstr .cbor SingleInt2 .size 1,
+	req: bstr .cbor SingleInt2 .size 1..2,
+]
+
+; .cbor of an alias of an entry type: the contents are not encoded/decoded either. With a tag,
+; the contents are more than the entry type, so they are encoded/decoded, and the tag is checked.
+CborEntryAlias = SingleInt2
+CborEntryTagged = #6.18(SingleInt2)
+CborEntryAliases = [
+	alias: bstr .cbor CborEntryAlias,
+	tagged_alias: + bstr .cbor CborEntryTagged,
+	tagged: bstr .cbor #6.19(SingleInt2),
+	alias_tagged: bstr .cbor #6.20(CborEntryAlias),
+]
 
 
 result_code = int

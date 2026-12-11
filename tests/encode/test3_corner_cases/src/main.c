@@ -1636,6 +1636,116 @@ ZTEST(cbor_encode_test3, test_cbor_bstr_no_var)
 }
 
 
+/* Quantified bstr .cbor nil/undefined/any: the contents are encoded when no value is given. */
+ZTEST(cbor_encode_test3, test_cbor_bstr_no_var_quant)
+{
+	uint8_t exp_nil_payload[] = {LIST(2), 0x41, 0xF6, 0x41, 0xF6, END};
+	uint8_t exp_undef_payload[] = {LIST(1), 0x41, 0xF7, END};
+	uint8_t exp_any_payload[] = {LIST(2), 0x41, 0xF6, 0x42, 0x61, 'a', END};
+	struct CborQuantNil nil_input = {.bstr_count = 2};
+	struct CborQuantUndef undef_input = {.CborUndefAlias_bstr_present = true};
+	struct CborQuantAny any_input = {.bstr_count = 2,
+		.bstr = {{0}, {.value = &exp_any_payload[4], .len = 2}}};
+	uint8_t output[10];
+	size_t num_encode;
+	int res;
+
+	res = cbor_encode_CborQuantNil(output, sizeof(output), &nil_input, &num_encode);
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(exp_nil_payload), num_encode);
+	zassert_mem_equal(exp_nil_payload, output, num_encode);
+
+	res = cbor_encode_CborQuantUndef(output, sizeof(output), &undef_input, &num_encode);
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(exp_undef_payload), num_encode);
+	zassert_mem_equal(exp_undef_payload, output, num_encode);
+
+	res = cbor_encode_CborQuantAny(output, sizeof(output), &any_input, &num_encode);
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(exp_any_payload), num_encode);
+	zassert_mem_equal(exp_any_payload, output, num_encode);
+}
+
+
+/* Named bstr .cbor nil/any types: the contents are encoded when no value is given. */
+ZTEST(cbor_encode_test3, test_cbor_named_no_var)
+{
+	uint8_t exp_payload[] = {LIST(3), 0x41, 0xF6, 0x41, 0xF6, 0x42, 0x61, 'a', END};
+	struct CborNamedNoVar input = {.CborAnyType_m_count = 2,
+		.CborAnyType_m = {{0}, {.value = &exp_payload[6], .len = 2}}};
+	uint8_t output[16];
+	size_t num_encode;
+
+	int res = cbor_encode_CborNamedNoVar(output, sizeof(output), &input, &num_encode);
+
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(exp_payload), num_encode);
+	zassert_mem_equal(exp_payload, output, num_encode);
+}
+
+
+/* The contents of a bstr .cbor of an entry type are not encoded, so the size is checked on
+ * the given bstr. */
+ZTEST(cbor_encode_test3, test_cbor_entry_size)
+{
+	uint8_t exp_payload1[] = {LIST(2), 0x41, 0x05, 0x42, 0x05, 0x06, END};
+	uint8_t exp_payload2[] = {LIST(1), 0x41, 0x05, END};
+	struct CborEntrySize input = {
+		.opt = {.value = &exp_payload1[2], .len = 1},
+		.opt_present = true,
+		.req = {.value = &exp_payload1[4], .len = 2},
+	};
+	uint8_t output[10];
+	size_t num_encode;
+	int res;
+
+	res = cbor_encode_CborEntrySize(output, sizeof(output), &input, &num_encode);
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(exp_payload1), num_encode);
+	zassert_mem_equal(exp_payload1, output, num_encode);
+
+	input.opt_present = false;
+	input.req.len = 1;
+	res = cbor_encode_CborEntrySize(output, sizeof(output), &input, &num_encode);
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(exp_payload2), num_encode);
+	zassert_mem_equal(exp_payload2, output, num_encode);
+
+	input.req.len = 3;
+	res = cbor_encode_CborEntrySize(output, sizeof(output), &input, &num_encode);
+	zassert_equal(ZCBOR_ERR_WRONG_RANGE, res, "%s\n", zcbor_error_str(res));
+
+	input.req.len = 1;
+	input.opt_present = true;
+	input.opt.len = 2;
+	res = cbor_encode_CborEntrySize(output, sizeof(output), &input, &num_encode);
+	zassert_equal(ZCBOR_ERR_WRONG_RANGE, res, "%s\n", zcbor_error_str(res));
+}
+
+
+ZTEST(cbor_encode_test3, test_cbor_entry_aliases)
+{
+	uint8_t exp_payload[] = {LIST(5), 0x41, 0x05, 0x42, 0xD2, 0x06, 0x42, 0xD2, 0x07,
+		0x42, 0xD3, 0x08, 0x42, 0xD4, 0x09, END};
+	uint8_t alias_payload[] = {0x05};
+	struct CborEntryAliases input = {
+		.alias = {.value = alias_payload, .len = 1},
+		.tagged_alias = {{.tagged_alias_cbor = 6}, {.tagged_alias_cbor = 7}},
+		.tagged_alias_count = 2,
+		.tagged_cbor = 8,
+		.alias_tagged_cbor = 9,
+	};
+	uint8_t output[20];
+	size_t num_encode;
+
+	int res = cbor_encode_CborEntryAliases(output, sizeof(output), &input, &num_encode);
+
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(exp_payload), num_encode);
+	zassert_mem_equal(exp_payload, output, num_encode);
+}
+
+
 ZTEST(cbor_encode_test3, test_map_length)
 {
 	uint8_t exp_map_length_payload1[] = {MAP(2),

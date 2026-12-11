@@ -565,10 +565,10 @@ running the script. The c file contains all the code for decoding and validating
 the types in the CDDL input file. All types are validated as they are xcoded.
 
 Where a `bstr .cbor <Type>` is specified in the CDDL, AND the Type is an entry
-type, the xcoder will not xcode the string, only provide a pointer into the
-payload buffer. This is useful to reduce the size of typedefs, or to break up
-decoding. Using this mechanism is necessary when the CDDL contains self-
-referencing types, since the C type cannot be self referencing.
+type (or an alias of one), the xcoder will not xcode the string, only provide a
+pointer into the payload buffer. This is useful to reduce the size of typedefs,
+or to break up decoding. Using this mechanism is necessary when the CDDL
+contains self-referencing types, since the C type cannot be self referencing.
 
 This script requires 'regex' for lookaround functionality not present in 're'.
 
