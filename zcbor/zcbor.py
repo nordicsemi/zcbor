@@ -2147,8 +2147,8 @@ class DataTranslator(CddlXcoder):
             if self.type == "BSTR":
                 value = value.encode("utf-8")
             self._decode_assert(
-                self.resolved_value == obj,
-                lambda: f"{obj} should have value {self.resolved_value} according to {self.var_name()}",
+                value == obj,
+                lambda: f"{obj} should have value {value} according to {self.var_name()}",
             )
         if self.type in ["UINT", "INT", "NINT", "FLOAT"]:
             if self.min_value is not None:
