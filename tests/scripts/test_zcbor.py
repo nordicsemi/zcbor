@@ -2192,6 +2192,7 @@ class TestTstrSizeBytes(PopenTest, TempdTest):
             (r'foo = {"\ud800" => int}', "d800"),
             (r'foo = [? bar: tstr .default "\ud800"]', "d800"),
             (r'foo = tstr .size 1 .eq "\ud800"', "d800"),
+            (r'foo = "\\uD83D\uDE00"', "de00"),
         ):
             with self.subTest(cddl=cddl):
                 with self.assertRaisesRegex(
@@ -3248,6 +3249,28 @@ class TestUnicodeEscape(TestCase):
                 cddl_res.my_types["foo"].validate_obj(valid)
                 with self.assertRaises(zcbor.CddlValidationError):
                     cddl_res.my_types["foo"].validate_obj(invalid)
+
+    def test_escaped_backslash_before_u(self):
+        """An escaped backslash followed by u or U is a backslash, not part of a unicode escape."""
+        bs = "\\"
+        for literal, expected in (
+            (r'"\\u00e6"', bs + "u00e6"),
+            (r'"\\u{41}"', bs + "u{41}"),
+            (r'"\\U00000041"', bs + "U00000041"),
+            (r'"\\uD83D\\uDE00"', bs + "uD83D" + bs + "uDE00"),
+            (r'"\\\\u00e6"', bs + bs + "u00e6"),
+            (r'"\\\u00e6"', bs + "\u00e6"),
+            (r"'\\u00e6'", bs + "u00e6"),
+            (r'tstr .eq "\\u00e6"', bs + "u00e6"),
+            (r'"\\u00e6" .size 6', bs + "u00e6"),
+        ):
+            with self.subTest(literal=literal):
+                cddl_res = zcbor.DataTranslator.from_cddl(
+                    cddl_string=f"foo = {literal}", default_max_qty=1
+                )
+                foo = cddl_res.my_types["foo"]
+                self.assertEqual(expected, foo.resolved_value)
+                self.assertEqual(len(expected.encode("utf-8")), foo.size)
 
     def test_surrogate_pairs(self):
         """Escaped surrogate pairs in the whole range D800-DBFF, DC00-DFFF are combined."""
