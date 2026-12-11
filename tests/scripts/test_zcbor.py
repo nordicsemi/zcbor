@@ -3052,6 +3052,21 @@ class TestIntValidation(PopenTest, TempdTest):
         self.popen_test(args + ["cborhex"], b"8122", exp_retcode=1)  # [-3]
 
 
+class TestBstrValidation(TestCase):
+    def test_bstr_literal(self):
+        """A bstr literal or .eq value matches data with the same bytes."""
+        for cddl, valid, invalid in (
+            ("foo = 'ab'", b"ab", b"ac"),
+            ("foo = bstr .eq 'ab'", b"ab", b"abc"),
+            (r"foo = bstr .eq 'a\\b\u00e6'", "a\\b\u00e6".encode("utf-8"), b"a\bb"),
+        ):
+            with self.subTest(cddl=cddl):
+                cddl_res = zcbor.DataTranslator.from_cddl(cddl_string=cddl, default_max_qty=1)
+                cddl_res.my_types["foo"].validate_obj(valid)
+                with self.assertRaises(zcbor.CddlValidationError):
+                    cddl_res.my_types["foo"].validate_obj(invalid)
+
+
 class TestRangeBoundDefinedLater(PopenTest, TempdTest):
     """Range bounds can name types defined later, including in the prelude, which comes last."""
 
