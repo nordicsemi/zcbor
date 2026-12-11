@@ -61,6 +61,7 @@ set(py_command
     CborEntryAliases
     CborNilEntry
     CborEntryQuant
+    CborQuantRef
     MapLength
     UnionInt1
     UnionInt2

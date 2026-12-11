@@ -2326,6 +2326,51 @@ ZTEST(cbor_decode_test5, test_cbor_entry_quant)
 }
 
 
+/* A quantified reference to a type that stores nothing still has its count or "present"
+ * member, and the contents are checked. */
+ZTEST(cbor_decode_test5, test_cbor_quant_ref)
+{
+	uint8_t payload1[] = {LIST(3), 0x42, 0xF7, 0xF7, 0x41, 0xF7,
+		0x44, 0xD5, 0xF6, 0xD5, 0xF6, END};
+	uint8_t payload2[] = {LIST(3), 0x40, 0x40, 0x40, END};
+	uint8_t payload3_inv[] = {LIST(3), 0x42, 0xF7, 0xF6, 0x40, 0x40, END};
+	uint8_t payload4_inv[] = {LIST(3), 0x40, 0x41, 0xF6, 0x40, END};
+	uint8_t payload5_inv[] = {LIST(3), 0x40, 0x40, 0x42, 0xD6, 0xF6, END};
+	uint8_t payload6_inv[] = {LIST(3), 0x40, 0x40, 0x41, 0xF6, END};
+	struct CborQuantRef result;
+	size_t num_decode;
+	int res;
+
+	res = cbor_decode_CborQuantRef(payload1, sizeof(payload1), &result, &num_decode);
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(payload1), num_decode);
+	zassert_equal(&payload1[2], result.seq.value);
+	zassert_equal(2, result.seq_cbor_count);
+	zassert_true(result.opt_cbor_present);
+	zassert_equal(&payload1[7], result.tagged.value);
+	zassert_equal(4, result.tagged.len);
+	zassert_equal(2, result.tagged_cbor_count);
+
+	res = cbor_decode_CborQuantRef(payload2, sizeof(payload2), &result, &num_decode);
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(payload2), num_decode);
+	zassert_equal(0, result.seq_cbor_count);
+	zassert_false(result.opt_cbor_present);
+	zassert_equal(0, result.tagged_cbor_count);
+
+	/* nil instead of undefined: the repetition stops at the nil, so the bstr is not consumed. */
+	res = cbor_decode_CborQuantRef(payload3_inv, sizeof(payload3_inv), &result, &num_decode);
+	zassert_equal(ZCBOR_ERR_PAYLOAD_NOT_CONSUMED, res, "%s\n", zcbor_error_str(res));
+	res = cbor_decode_CborQuantRef(payload4_inv, sizeof(payload4_inv), &result, &num_decode);
+	zassert_equal(ZCBOR_ERR_PAYLOAD_NOT_CONSUMED, res, "%s\n", zcbor_error_str(res));
+	/* Wrong tag, and no tag. */
+	res = cbor_decode_CborQuantRef(payload5_inv, sizeof(payload5_inv), &result, &num_decode);
+	zassert_equal(ZCBOR_ERR_PAYLOAD_NOT_CONSUMED, res, "%s\n", zcbor_error_str(res));
+	res = cbor_decode_CborQuantRef(payload6_inv, sizeof(payload6_inv), &result, &num_decode);
+	zassert_equal(ZCBOR_ERR_PAYLOAD_NOT_CONSUMED, res, "%s\n", zcbor_error_str(res));
+}
+
+
 ZTEST(cbor_decode_test5, test_map_length)
 {
 	uint8_t map_length_payload1[] = {MAP(2),
