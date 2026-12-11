@@ -505,28 +505,29 @@ def resolve_surrogates(surrogate_str):
 
 
 def process_unicode_escape_sequences(escaped_str):
-    """Process all supported unicode escape sequences in a string.
+    r"""Process all supported unicode escape sequences in a string.
 
     This will not resolve them into the characters, but convert the escape sequences into a
-    consistent format that can be used in Python and C."""
+    consistent format that can be used in Python and C.
+    Each regex below reads one whole escape sequence at a time, from left to right, so the
+    second backslash of an escaped backslash (\\) is never read as the start of an escape."""
 
-    # Remove brackets: e.g. "\u{XXXX}" -> "\uXXXX"
-    step1 = getrp(r"\\u\{([\d,a-f,A-F]+)\}").sub(
-        lambda m: create_unicode_escape(int(m.group(1), 16)), escaped_str
-    )
-    # Minimize \u sequences if possible: "\u00XX" -> "\xXX"
-    step2 = getrp(r"\\u([\d,a-f,A-F]{4})").sub(
-        lambda m: create_unicode_escape(int(m.group(1), 16)), step1
-    )
-    # Minimize \U sequences if possible: "\U0000XXXX" -> "\uXXXX" or "\U000000XX" -> "\xXX"
-    step3 = getrp(r"\\U([\d,a-f,A-F]{8})").sub(
-        lambda m: create_unicode_escape(int(m.group(1), 16)), step2
+    hex_digit = r"[\da-fA-F]"
+
+    def process_escape(m):
+        r"""Minimize a unicode escape if possible: "\u{XX}", "\u00XX" or "\U000000XX" -> "\xXX",
+        and "\u{XXXX}" or "\U0000XXXX" -> "\uXXXX". Return other escapes unchanged."""
+        code_point = m.group(1) or m.group(2) or m.group(3)
+        return create_unicode_escape(int(code_point, 16)) if code_point else m.group(0)
+
+    step1 = getrp(rf"\\(?:u\{{({hex_digit}+)\}}|u({hex_digit}{{4}})|U({hex_digit}{{8}})|.)").sub(
+        process_escape, escaped_str
     )
     # Resolve surrogates since they are not supported in Python or C: "\uD8YY\uDCYY" -> "\U00XXXXXX"
-    step4 = getrp(r"\\u([dD][89abAB][\d,a-f,A-F]{2})\\u([dD][c-fC-F][\d,a-f,A-F]{2})").sub(
-        lambda m: resolve_surrogates(m.group(0)), step3
+    step2 = getrp(rf"\\(?:(u[dD][89abAB]{hex_digit}{{2}}\\u[dD][c-fC-F]{hex_digit}{{2}})|.)").sub(
+        lambda m: resolve_surrogates(m.group(0)) if m.group(1) else m.group(0), step1
     )
-    return step4
+    return step2
 
 
 def find_surrogate(string):
