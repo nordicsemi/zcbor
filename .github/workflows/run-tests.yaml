@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  ZEPHYR_REV: 291d9ddba6ff6e8474c8eb88f565e8a929175581
+  ZEPHYR_REV: 9f1ce7cd34402406651e8a7c6b36c1da514ffa3f
 
 jobs:
   check-for-changes:
