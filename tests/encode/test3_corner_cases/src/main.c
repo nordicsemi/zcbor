@@ -1719,6 +1719,35 @@ ZTEST(cbor_encode_test3, test_cbor_entry_quant)
 }
 
 
+/* A quantified reference to a type that stores nothing: the contents are encoded from the
+ * count or "present" member when no value is given. */
+ZTEST(cbor_encode_test3, test_cbor_quant_ref)
+{
+	uint8_t exp_payload1[] = {LIST(3), 0x42, 0xF7, 0xF7, 0x41, 0xF7,
+		0x44, 0xD5, 0xF6, 0xD5, 0xF6, END};
+	uint8_t exp_payload2[] = {LIST(3), 0x40, 0x40, 0x40, END};
+	struct CborQuantRef input1 = {
+		.seq_cbor_count = 2,
+		.opt_cbor_present = true,
+		.tagged_cbor_count = 2,
+	};
+	struct CborQuantRef input2 = {0};
+	uint8_t output[16];
+	size_t num_encode;
+	int res;
+
+	res = cbor_encode_CborQuantRef(output, sizeof(output), &input1, &num_encode);
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(exp_payload1), num_encode);
+	zassert_mem_equal(exp_payload1, output, num_encode);
+
+	res = cbor_encode_CborQuantRef(output, sizeof(output), &input2, &num_encode);
+	zassert_equal(ZCBOR_SUCCESS, res, "%s\n", zcbor_error_str(res));
+	zassert_equal(sizeof(exp_payload2), num_encode);
+	zassert_mem_equal(exp_payload2, output, num_encode);
+}
+
+
 ZTEST(cbor_encode_test3, test_map_length)
 {
 	uint8_t exp_map_length_payload1[] = {MAP(2),

@@ -280,6 +280,15 @@ CborEntryQuant = [
 	opt_alias: bstr .cbor ? CborEntryAlias,
 ]
 
+; A quantified reference to a type that stores nothing: the reference itself still has a count
+; or "present" member. Because of the tag, the contents of "tagged" are decoded, even though
+; CborNilEntry is an entry type.
+CborQuantRef = [
+	seq: bstr .cborseq * CborUndefAlias,
+	opt: bstr .cbor ? CborUndefAlias,
+	tagged: bstr .cborseq * #6.21(CborNilEntry),
+]
+
 
 result_code = int
 mac_address = bstr .size 6

@@ -3167,11 +3167,12 @@ class CodeGenerator(CddlXcoder):
         )
 
     def is_cbor(self):
-        """Whether to include a "cbor" variable for this element."""
-        res = (self.full_type_name() is not None) and (
-            (self.type != "OTHER") or self.my_types[self.value].is_cbor()
-        )
-        return res
+        """Whether to include a "cbor" variable for this element.
+
+        For a reference to another type, full_type_name() also includes the reference's own count
+        or "present" member, which is needed even when the referenced type stores nothing (e.g.
+        nil)."""
+        return self.full_type_name() is not None
 
     def cbor_var_condition(self):
         """Whether to include a "cbor" variable for this element.
