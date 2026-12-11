@@ -3301,6 +3301,19 @@ class TestUnicodeEscape(TestCase):
                 self.assertEqual(expected, foo.resolved_value)
                 self.assertEqual(len(expected.encode("utf-8")), foo.size)
 
+    def test_escaped_slash(self):
+        r"""\/ is a slash, like in JSON (RFC 9682)."""
+        for literal, expected in (
+            (r'"a\/b"', "a/b"),
+            (r"'a\/b'", "a/b"),
+            (r'"a\\/b"', r"a\/b"),
+        ):
+            with self.subTest(literal=literal):
+                cddl_res = zcbor.DataTranslator.from_cddl(
+                    cddl_string=f"foo = {literal}", default_max_qty=1
+                )
+                self.assertEqual(expected, cddl_res.my_types["foo"].resolved_value)
+
     def test_surrogate_pairs(self):
         """Escaped surrogate pairs in the whole range D800-DBFF, DC00-DFFF are combined."""
         for escaped, char in (
