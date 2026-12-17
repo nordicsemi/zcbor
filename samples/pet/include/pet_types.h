@@ -13,7 +13,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
-#include <zcbor_common.h>
+#include "zcbor_common.h"
 
 #ifdef __cplusplus
 extern "C" {
