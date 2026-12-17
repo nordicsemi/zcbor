@@ -3379,16 +3379,24 @@ ZTEST(cbor_decode_test5, test_union_default)
 	struct UnionDefault result;
 	size_t num_decode;
 
+	/* Before each decode, set every checked choice that could already hold the expected value
+	 * (from uninitialized memory or from the previous decode) to another value, so the check
+	 * fails if the decoder doesn't assign the choice. */
+	result.foo.foo_choice = UnionDefault_foo_FooA_c;
+	result.bar.bar_choice = bar_BarA_c;
+	result.baz.baz_choice = UnionDefault_baz_BazB_c;
 	result.qux.qux_choice = UnionDefault_qux_QuxX_c;
 	zassert_equal(ZCBOR_SUCCESS, cbor_decode_UnionDefault(union_default_payload1,
 		sizeof(union_default_payload1), &result, &num_decode));
 	zassert_equal(1, result.Int, NULL);
 	zassert_equal(UnionDefault_foo_FooC_c, result.foo.foo_choice, NULL); /* Not present, default value is reported. */
 	zassert_equal(UnionDefault_bar_noBar_c, result.bar.bar_choice, NULL); /* Not present, default value is reported. */
-	zassert_equal(UnionDefault_bar_noBar_c, result.bar.bar_choice, NULL); /* Not present, default value is reported. */
+	zassert_equal(baz_BazA_c, result.baz.baz_choice, NULL); /* Not present, default value is reported. */
 	zassert_equal(UnionDefault_qux_QuxNl_c, result.qux.qux_choice, NULL); /* Not present, default value is reported. */
 
 
+	result.bar.bar_choice = bar_BarA_c;
+	result.baz.baz_choice = UnionDefault_baz_BazB_c;
 	zassert_equal(ZCBOR_SUCCESS, cbor_decode_UnionDefault(union_default_payload2,
 		sizeof(union_default_payload2), &result, &num_decode));
 	zassert_equal(2, result.Int, NULL);
@@ -3396,6 +3404,7 @@ ZTEST(cbor_decode_test5, test_union_default)
 	zassert_equal(UnionDefault_bar_noBar_c, result.bar.bar_choice, NULL); /* Not present, default value is reported. */
 	zassert_equal(baz_BazA_c, result.baz.baz_choice, NULL); /* Not present, default value is reported. */
 
+	result.bar.bar_choice = bar_BarA_c;
 	zassert_equal(ZCBOR_SUCCESS, cbor_decode_UnionDefault(union_default_payload3,
 		sizeof(union_default_payload3), &result, &num_decode));
 	zassert_equal(3, result.Int, NULL);
@@ -3414,6 +3423,9 @@ ZTEST(cbor_decode_test5, test_union_default)
 		sizeof(union_default_payload5_inv), &result, &num_decode);
 	zassert_equal(ARR_ERR1, ret, "%s\n", zcbor_error_str(ret));
 
+	result.foo.foo_choice = UnionDefault_foo_FooA_c;
+	result.bar.bar_choice = bar_BarA_c;
+	result.baz.BazB_choice = BazB_BazC_c;
 	ret = cbor_decode_UnionDefault(union_default_payload6,
 		sizeof(union_default_payload6), &result, &num_decode);
 	zassert_equal(ZCBOR_SUCCESS, ret, "%s\n", zcbor_error_str(ret));
