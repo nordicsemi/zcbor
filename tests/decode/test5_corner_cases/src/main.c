@@ -3379,12 +3379,14 @@ ZTEST(cbor_decode_test5, test_union_default)
 	struct UnionDefault result;
 	size_t num_decode;
 
+	result.qux.qux_choice = UnionDefault_qux_QuxX_c;
 	zassert_equal(ZCBOR_SUCCESS, cbor_decode_UnionDefault(union_default_payload1,
 		sizeof(union_default_payload1), &result, &num_decode));
 	zassert_equal(1, result.Int, NULL);
 	zassert_equal(UnionDefault_foo_FooC_c, result.foo.foo_choice, NULL); /* Not present, default value is reported. */
 	zassert_equal(UnionDefault_bar_noBar_c, result.bar.bar_choice, NULL); /* Not present, default value is reported. */
 	zassert_equal(UnionDefault_bar_noBar_c, result.bar.bar_choice, NULL); /* Not present, default value is reported. */
+	zassert_equal(UnionDefault_qux_QuxNl_c, result.qux.qux_choice, NULL); /* Not present, default value is reported. */
 
 
 	zassert_equal(ZCBOR_SUCCESS, cbor_decode_UnionDefault(union_default_payload2,
