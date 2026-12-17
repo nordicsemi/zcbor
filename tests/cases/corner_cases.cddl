@@ -565,6 +565,7 @@ UnionDefault = [
 	foo: ?((FooA: 1) / (FooB: 2) / (FooC: Three)) .default (Three),
 	bar: ?((BarA: [+int]) / (noBar: nil)) .default nil,
 	baz: ?((BazA: []) / (BazB: [+bstr] / (BazC: [+tstr]))) .default [],
+	qux: ?((QuxNl: "\n") / (QuxX: "x")) .default "\n",
 ]
 
 OptUnion = [foo: ?((FooA: 1) / (FooB: 2) / (FooC: Three))]

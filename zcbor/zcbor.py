@@ -4160,7 +4160,8 @@ class CodeGenerator(CddlXcoder):
         if self.tags:
             for i in range(len(self.tags)):
                 _define(f"TAG", i)
-        if self.default is not None:
+        if self.default is not None and self.type != "UNION":
+            # The decoder sets a union's default through the default member's enum value.
             _define("DEFAULT_VAL")
         if self in (self.my_types[entry] for entry in self.entry_type_names):
             _define("NUM_BACKUPS")

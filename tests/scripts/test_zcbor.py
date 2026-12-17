@@ -2336,6 +2336,35 @@ class TestDefines(PopenTest, TempdTest):
         self.assertIn("Root_choice_one_choice_c = ONE_UINT1_VAL", type_headers["encode"])
         self.assertIn("Root_choice_two_choice_c = ROOT_CHOICE_TWO_CHOICE_VAL", type_headers["encode"])
 
+    def test_union_default(self):
+        """A union with .default gets no DEFAULT_VAL #define, but its default member keeps its
+        VAL #define."""
+        p_cddl = self.tempd / "union_default.cddl"
+        p_types = self.tempd / "union_default_types.h"
+        p_cddl.write_text(
+            r"""S = "y"
+Root = [
+  ? esc: ("\n" / "x") .default "\n",
+  ? plain: ("w" / "x") .default "x",
+  ? ref: (S / "x") .default "y",
+  ? int: (1 / 2) .default 2,
+]
+""",
+            encoding="utf-8",
+        )
+        self.popen_test(
+            ["zcbor", "code", "--cddl", p_cddl, "-t", "Root", "--decode", "--defines"]
+            + ["--output-c", self.tempd / "union_default.c"]
+            + ["--output-h", self.tempd / "union_default.h"]
+            + ["--output-h-types", p_types]
+        )
+        types_h = p_types.read_text(encoding="utf-8")
+        self.assertNotIn("_DEFAULT_VAL", types_h)
+        self.assertIn(r'#define ROOT_ESC_N_TSTR_VAL ("\n")', types_h)
+        self.assertIn('#define ROOT_PLAIN_X_TSTR_VAL ("x")', types_h)
+        self.assertIn('#define S_Y_TSTR_VAL ("y")', types_h)
+        self.assertIn("#define ROOT_INT_UINT2_VAL (2)", types_h)
+
 
 class TestAnyWarning(PopenTest, TempdTest):
     def test_any_warning(self):

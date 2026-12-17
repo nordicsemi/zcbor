@@ -2416,6 +2416,7 @@ ZTEST(cbor_encode_test3, test_union_default)
 	input.foo_present = false;
 	input.bar_present = true;
 	input.baz_present = false;
+	input.qux_present = false;
 	input.bar.bar_choice = UnionDefault_bar_noBar_c;
 	zassert_equal(ZCBOR_SUCCESS, cbor_encode_UnionDefault(payload,
 		sizeof(payload), &input, NULL));
@@ -2425,6 +2426,7 @@ ZTEST(cbor_encode_test3, test_union_default)
 	input.foo_present = true;
 	input.bar_present = true;
 	input.baz_present = true;
+	input.qux_present = false;
 	input.foo.foo_choice = UnionDefault_foo_FooB_c;
 	input.bar.bar_choice = UnionDefault_bar_noBar_c;
 	input.baz.baz_choice = baz_BazA_c;
