@@ -264,7 +264,7 @@ String literals in CDDL files can contain unicode escape sequences as described 
 
 As an example, the CDDL 'Foo = "\U0001F000\u{72}"' (equivalent to 'Foo = "🀀H"') will expect the CBOR data `65f09f808072`.
 
-In code generation, the C string literals contain the UTF-8 encoding of the strings, with the escape sequences resolved, like the data. Bytes outside printable ASCII are written as octal escapes in the C code.
+In code generation, the C string literals contain the UTF-8 encoding of the strings, with the escape sequences resolved, like the data. Newline, tab and carriage return are written as `\n`, `\t` and `\r` in the C code, and other bytes outside printable ASCII as octal escapes. The generated code assumes an ASCII-compatible execution character set (the default for e.g. GCC and Clang), since printable ASCII is written as it is, and `\n`, `\t` and `\r` as named escapes rather than octal escapes. The compiler translates printable characters and named escapes into the execution character set, but not octal escapes.
 
 When using the script to handle YAML/JSON, input YAML/JSON data can contain escaped characters as supported in those standards, which will be handled as equivalent to the non-escaped characters.
 

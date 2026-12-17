@@ -562,6 +562,7 @@ EscapedStrings = [
 	"\uD83D\uDE00",                    ; 4 bytes, given as a surrogate pair
 	"\U0001F600",                      ; 4 bytes
 	"\\u00e6",                         ; a backslash, then "u00e6"
+	"\n\t\r",                          ; newline, tab and carriage return
 	'\u00e6\u0041b\\\u{0}',            ; a bstr with 2 + 2 + 1 + 1 bytes
 	"\u00e6" .size 2,
 	tstr .size 4 .eq "\u{e6}\u{e6}",

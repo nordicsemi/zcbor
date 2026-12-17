@@ -380,14 +380,16 @@ def mult_or_none(it, default=None):
 def c_str_literal(string):
     """Return a C string literal that contains the UTF-8 encoding of string.
 
-    Bytes outside printable ASCII become 3-digit octal escapes, since the C compiler reads a
-    \\x escape until the first character that isn't a hex digit."""
+    Newline, tab and carriage return become named escapes, for readability. Other bytes outside
+    printable ASCII become 3-digit octal escapes, since the C compiler reads a \\x escape until
+    the first character that isn't a hex digit."""
+    named = {'"': '"', "\\": "\\", "\n": "n", "\t": "t", "\r": "r"}
     chars = []
     prev = None
     for byte in string.encode("utf-8"):
         char = chr(byte)
-        if char in '"\\':
-            chars.append("\\" + char)
+        if char in named:
+            chars.append("\\" + named[char])
         elif char == "?" and prev == "?":
             chars.append("\\?")  # Avoid trigraphs like ??=
         elif 0x20 <= byte < 0x7F:
