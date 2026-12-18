@@ -34,7 +34,7 @@ static void print_pet(const struct Pet *pet)
 }
 
 /** First pet - from var in pet1.h. */
-static void get_pet1(void)
+static bool get_pet1(void)
 {
 	struct Pet decoded_pet;
 	int err;
@@ -42,14 +42,15 @@ static void get_pet1(void)
 	err = cbor_decode_Pet(pet1, sizeof(pet1), &decoded_pet, NULL);
 	if (err != ZCBOR_SUCCESS) {
 		printf("Decoding failed for pet1: %d\r\n", err);
-		return;
+		return false;
 	}
 
 	print_pet(&decoded_pet);
+	return true;
 }
 
 /** Second pet - encoded with zcbor C library. */
-static void get_pet2(void)
+static bool get_pet2(void)
 {
 	struct Pet decoded_pet;
 	int err;
@@ -70,21 +71,22 @@ static void get_pet2(void)
 
 	if (!r) {
 		printf("Encoding failed for pet2: %d\r\n", zcbor_peek_error(encoding_state));
-		return;
+		return false;
 	}
 
 	err = cbor_decode_Pet(pet2, sizeof(pet2), &decoded_pet, NULL);
 
 	if (err != ZCBOR_SUCCESS) {
 		printf("Decoding failed for pet2: %d\r\n", err);
-		return;
+		return false;
 	}
 
 	print_pet(&decoded_pet);
+	return true;
 }
 
 /** Third pet - encoded with zcbor-generated code. */
-static void get_pet3(void)
+static bool get_pet3(void)
 {
 	struct Pet decoded_pet;
 	struct Pet encoded_pet;
@@ -107,22 +109,27 @@ static void get_pet3(void)
 
 	if (err != ZCBOR_SUCCESS) {
 		printf("Encoding failed for pet3: %d\r\n", err);
-		return;
+		return false;
 	}
 
 	err = cbor_decode_Pet(pet3, sizeof(pet3), &decoded_pet, NULL);
 
 	if (err != ZCBOR_SUCCESS) {
 		printf("Decoding failed for pet3: %d\r\n", err);
-		return;
+		return false;
 	}
 
 	print_pet(&decoded_pet);
+	return true;
 }
 
-void main(void)
+int main(void)
 {
-	get_pet1();
-	get_pet2();
-	get_pet3();
+	bool success = true;
+
+	success = get_pet1() && success;
+	success = get_pet2() && success;
+	success = get_pet3() && success;
+
+	return success ? 0 : 1;
 }
