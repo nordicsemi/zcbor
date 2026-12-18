@@ -303,6 +303,14 @@ The tests require [Zephyr](https://github.com/zephyrproject-rtos/zephyr) (if you
 
 The generated C code is C++ compatible.
 
+The generated code casts functions to the function pointer types `zcbor_decoder_t` and `zcbor_encoder_t`, whose second parameter is `void *` or `const void *`, and the C library calls the functions through these types.
+For example, the C library calls `encode_Pet(zcbor_state_t *, const struct Pet *)` through a `zcbor_encoder_t`.
+The C standard says that such a call has undefined behavior, but the call works on all common platforms, because these platforms pass all data pointers to functions in the same way.
+Such calls also happen when you pass a function like `zcbor_int32_decode()` to a C library function like `zcbor_multi_decode()` yourself.
+Clang's undefined behavior sanitizer reports these calls (`-fsanitize=function`, which is part of `-fsanitize=undefined`), and so does Clang's `-Wcast-function-type-strict` warning (part of `-Wcast-function-type`).
+To silence the sanitizer and the warning, use `-fno-sanitize=function` and `-Wno-cast-function-type-strict`.
+A fix is planned for a later major version of zcbor, because the fix requires changes to the API.
+
 Build system
 ------------
 

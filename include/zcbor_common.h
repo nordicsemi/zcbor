@@ -257,10 +257,11 @@ struct zcbor_state_constant {
 #define ZCBOR_MANUALLY_PROCESS_ELEM(state) (state->constant_state \
 	? state->constant_state->manually_process_elem : ZCBOR_MANUALLY_PROCESS_ELEM_DEFAULT)
 
-/** Function pointer type used with zcbor_multi_decode.
+/** Function pointer types used with zcbor_multi_decode and similar functions.
  *
- * This type is compatible with all decoding functions here and in the generated
- * code, except for zcbor_multi_decode.
+ * Functions like zcbor_int32_decode are cast to these types with ZCBOR_CAST_FP,
+ * and are called through them. The C standard says that such calls have undefined
+ * behavior, but the calls work on all common platforms. See the README.
  */
 typedef bool(zcbor_encoder_t)(zcbor_state_t *, const void *);
 typedef bool(zcbor_decoder_t)(zcbor_state_t *, void *);
