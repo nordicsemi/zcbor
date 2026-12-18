@@ -3026,6 +3026,49 @@ class TestCodeGeneration(TestCase):
         self.assertTrue(entry.repeated_single_func_impl_condition())
         self.assertTrue(entry.multi_decode_w_backup_condition())
 
+    def test_default_bit_size(self):
+        """The integer type must be wide enough for the .default value."""
+        cddl_string = """test = [
+            ? a: uint .default 4294967296,
+            ? b: int .default -9223372036854775808,
+            ? c: int .default 5000000000,
+            ? d: int .ge 1 .le 10 .default 5,
+            e: {? 1 => int .ge -10 .default 2147483648},
+        ]"""
+        test = self.do_test_code_generation(cddl_string).my_types["test"]
+        a, b, c, d, e = test.value
+        self.assertEqual([64, 64, 64, 8], [elem.bit_size() for elem in (a, b, c, d)])
+        self.assertEqual(64, e.value[0].bit_size())
+        self.assertEqual("4294967296ULL", a.val_define_value("DEFAULT_VAL"))
+        self.assertEqual("INT64_MIN", b.val_define_value("DEFAULT_VAL"))
+        self.assertEqual("5000000000LL", c.val_define_value("DEFAULT_VAL"))
+        self.assertEqual("2147483648LL", e.value[0].val_define_value("DEFAULT_VAL"))
+        res = test.type_def()
+        self.assertEqual("struct test", res[0][1])
+        self.assertEqual(
+            [
+                "\tuint64_t test_a;",
+                "\tint64_t test_b;",
+                "\tint64_t test_c;",
+                "\tint8_t test_d;",
+                "\tint64_t e_uint1int;",
+            ],
+            [line for line in res[0][0] if not line.endswith("_present;")][1:-1],
+        )
+
+        # With a smaller default bit size, the default can also need 16 or 32 bits.
+        cddl_string = (
+            "test = [? a: nint .default -40000, ? b: uint .default 300, ? c: uint .default 200]"
+        )
+        test = zcbor.CodeGenerator.from_cddl(
+            cddl_string=cddl_string, mode="decode", entry_type_names=["test"], default_bit_size=8
+        ).my_types["test"]
+        self.assertEqual([32, 16, 8], [elem.bit_size() for elem in test.value])
+        self.assertEqual(
+            ["\tint32_t test_a;", "\tuint16_t test_b;", "\tuint8_t test_c;"],
+            [line for line in test.type_def()[0][0] if not line.endswith("_present;")][1:-1],
+        )
+
     def test_float_range_check_condition1(self):
         cddl_string = "test = ? 1.0..10.0"
         res = self.do_test_code_generation(cddl_string)

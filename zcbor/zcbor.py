@@ -3364,7 +3364,12 @@ class CodeGenerator(CddlXcoder):
             lowest, highest = self.int_bounds()
             lowest = default_min if lowest is None else lowest
             highest = default_max if highest is None else highest
-            for v in [self.value or 0, highest, lowest]:
+            values = [self.value or 0, highest, lowest]
+            if self.default is not None:
+                # The default value is assigned to the same variable, so it must fit.
+                values.append(self.default.value)
+
+            for v in values:
                 if self.type == "UINT":
                     if v > UINT32_MAX:
                         bit_size = 64

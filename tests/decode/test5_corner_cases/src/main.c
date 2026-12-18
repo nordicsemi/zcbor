@@ -1559,6 +1559,74 @@ ZTEST(cbor_decode_test5, test_empty_range)
 }
 
 
+/* The .default values need a wider type than the bounds would give on their own. */
+ZTEST(cbor_decode_test5, test_wide_default)
+{
+	const uint8_t payload_wide_default1[] = {LIST(1),
+		MAP(0), END
+		END
+	};
+	const uint8_t payload_wide_default2[] = {LIST(5),
+		MAP(1), 0x01, 0x29, END // {1: -10}
+		0x00, // 0
+		0x01, // 1
+		0x1B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // INT64_MAX
+		0x20, // -1
+		END
+	};
+	const uint8_t payload_wide_default3[] = {LIST(2),
+		MAP(0), END
+		0x05, // 5
+		END
+	};
+
+	struct WideDefault output;
+	size_t out_len;
+
+	int ret = cbor_decode_WideDefault(payload_wide_default1, sizeof(payload_wide_default1),
+					&output, &out_len);
+	zassert_equal(ZCBOR_SUCCESS, ret, "%s\n", zcbor_error_str(ret));
+	zassert_false(output.uint1int_present, NULL);
+	zassert_equal(2147483648LL, output.uint1int, NULL);
+	zassert_false(output.wd_uint_present, NULL);
+	zassert_equal(4294967296ULL, output.wd_uint, NULL);
+	zassert_false(output.wd_uint64max_present, NULL);
+	zassert_equal(UINT64_MAX, output.wd_uint64max, NULL);
+	zassert_false(output.wd_int_present, NULL);
+	zassert_equal(INT64_MIN, output.wd_int, NULL);
+	zassert_false(output.wd_nint_present, NULL);
+	zassert_equal(-2147483649LL, output.wd_nint, NULL);
+
+	ret = cbor_decode_WideDefault(payload_wide_default2, sizeof(payload_wide_default2),
+					&output, &out_len);
+	zassert_equal(ZCBOR_SUCCESS, ret, "%s\n", zcbor_error_str(ret));
+	zassert_true(output.uint1int_present, NULL);
+	zassert_equal(-10, output.uint1int, NULL);
+	zassert_true(output.wd_uint_present, NULL);
+	zassert_equal(0, output.wd_uint, NULL);
+	zassert_true(output.wd_uint64max_present, NULL);
+	zassert_equal(1, output.wd_uint64max, NULL);
+	zassert_true(output.wd_int_present, NULL);
+	zassert_equal(INT64_MAX, output.wd_int, NULL);
+	zassert_true(output.wd_nint_present, NULL);
+	zassert_equal(-1, output.wd_nint, NULL);
+
+	ret = cbor_decode_WideDefault(payload_wide_default3, sizeof(payload_wide_default3),
+					&output, &out_len);
+	zassert_equal(ZCBOR_SUCCESS, ret, "%s\n", zcbor_error_str(ret));
+	zassert_false(output.uint1int_present, NULL);
+	zassert_equal(2147483648LL, output.uint1int, NULL);
+	zassert_true(output.wd_uint_present, NULL);
+	zassert_equal(5, output.wd_uint, NULL);
+	zassert_false(output.wd_uint64max_present, NULL);
+	zassert_equal(UINT64_MAX, output.wd_uint64max, NULL);
+	zassert_false(output.wd_int_present, NULL);
+	zassert_equal(INT64_MIN, output.wd_int, NULL);
+	zassert_false(output.wd_nint_present, NULL);
+	zassert_equal(-2147483649LL, output.wd_nint, NULL);
+}
+
+
 ZTEST(cbor_decode_test5, test_float_range)
 {
 	const uint8_t payload_range1[] = {LIST(3),
