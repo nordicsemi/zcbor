@@ -14,7 +14,7 @@
   This means that zcbor might e.g. apply labels to a different level of abstraction than it did previously.
   If you have problems, try adding parentheses to clarify the intention of the CDDL.
 
-* A known value (literal or `.eq`) that doesn't satisfy its `.size` or value bounds is now an error, e.g. `tstr .size (2..3) .eq "a"`, which 0.9.1 accepted.
+* A known value (literal or `.eq`) that doesn't satisfy its `.size` or value bounds is now an error, e.g. `tstr .size (2..3) .eq "a"`, which 0.9.x accepted.
   Remove or correct the conflicting control operator.
 
 * Integers above 0xffffffffffffffff (UINT64_MAX) or below -0x10000000000000000 are now errors, since CBOR can't encode them.
