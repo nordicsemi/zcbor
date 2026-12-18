@@ -161,6 +161,10 @@ class Float64(FloatBits):
     prefix = b"\xfb"
 
 
+# The FloatBits class of each CBOR float size (in bytes).
+float_bits_classes = {2: Float16, 4: Float32, 8: Float64}
+
+
 def _custom_float_encoder(encoder, value):
     """
     Custom CBOR encoder for Float16/Float32/Float64 wrappers.
@@ -748,11 +752,12 @@ class CddlParser:
         for my_control_group in my_control_groups:
             my_control_groups[my_control_group].check_references(my_control_group, "control group")
 
-        # post_validate all the definitions.
-        for my_type in my_types:
-            my_types[my_type].post_process()
+        # post_validate all the definitions. Control groups go first, since a .default value is
+        # checked against the mask of its element's control group.
         for my_control_group in my_control_groups:
             my_control_groups[my_control_group].post_process_control_group(my_control_group)
+        for my_type in my_types:
+            my_types[my_type].post_process()
         # Find which types can match zero CBOR items: start with none, and recompute until nothing
         # changes. This handles recursive types, and doesn't follow the same references repeatedly.
         empty_types = dict.fromkeys(my_types, False)
@@ -1940,6 +1945,8 @@ class CddlParser:
         if self.type == "BSTR":
             if None not in (self.cbor, self.default):
                 raise CddlParsingError(f"zcbor does not support .default and .cbor(seq) together")
+        if self.default is not None and self.type != "UNION":
+            self.post_validate_default()
 
         # Validation of child elements.
         self.recurse(self.__class__.post_validate, with_default=True)
@@ -1995,6 +2002,35 @@ class CddlParser:
         """The CDDL string of this element on one line, shortened for messages."""
         cddl_str = " ".join(self.cddl_str.split())
         return cddl_str if len(cddl_str) <= 50 else cddl_str[:47] + "..."
+
+    def post_validate_default(self):
+        """Check that the .default value satisfies the restrictions of this element.
+
+        This is done here and not in set_default(), since set_default() can run while the CDDL is
+        still being parsed (when another type needs this element's value, e.g. as a range bound),
+        and then the element's .bits control group may not be parsed yet.
+        A union's default is always one of its members, so it is not checked here.
+        """
+        default = self.default.resolved_value
+
+        def error(msg):
+            raise CddlParsingError(f".default value {default!r} {msg}")
+
+        if self.value is not None and default != self.resolved_value:
+            error(f"does not match the element's value ({self.resolved_value!r}).")
+        bounds_error = self.bounds_error(default)
+        if bounds_error is not None:
+            error(f"doesn't satisfy the element's bounds. {bounds_error}.")
+        if self.bits:
+            mask = self.bits_mask()
+            if default & ~mask:
+                error(f"has bits outside the element's .bits mask ({bin(mask)}).")
+        if self.type == "FLOAT":
+            max_size = self.max_size or 8
+            try:
+                float_bits_classes[max_size](default)
+            except ValueError:
+                error(f"doesn't fit in the element's largest float size (float{max_size * 8}).")
 
     @staticmethod
     def is_bit_number(member):

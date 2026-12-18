@@ -4795,6 +4795,78 @@ class TestParsingErrors(TestCase):
             r"zcbor does not support \.default and \.cbor\(seq\) together",
         )
 
+    def test_default_restrictions(self):
+        """The .default value must satisfy the element's restrictions, also ones after .default."""
+        bounds = r"\.default value {} doesn't satisfy the element's bounds\. "
+        min_val, max_val = bounds + r"Minimum value: {}\.", bounds + r"Maximum value: {}\."
+        min_len, max_len = bounds + r"Minimum length: {}\.", bounds + r"Maximum length: {}\."
+        excl = r" \(exclusive\)"
+        mismatch = r"\.default value {} does not match the element's value \({}\)\."
+        bits_msg = r"\.default value 8 has bits outside the element's \.bits mask \(0b101\)\."
+        float_size = r"\.default value {} doesn't fit in the element's largest float size \({}\)\."
+        big = "1" + "0" * 40 + ".0"
+        # type, restriction, invalid default, valid defaults, expected error message
+        cases = (
+            ("nint", ".ge -100", "-40000", ("-100", "-1"), min_val.format(-40000, -100)),
+            ("int", ".gt 49", "49", ("50",), min_val.format(49, "49" + excl)),
+            ("uint", ".le 3", "4", ("0", "3"), max_val.format(4, 3)),
+            ("int", ".lt -5", "-5", ("-6",), max_val.format(-5, "-5" + excl)),
+            ("float", ".ge 1.0", "0.5", ("1.0", "100000.0"), min_val.format(r"0\.5", r"1\.0")),
+            ("float", ".lt 1.5", "1.5", ("1.25",), max_val.format(r"1\.5", r"1\.5" + excl)),
+            ("(1..10)", "", "11", ("1", "10"), max_val.format(11, 10)),
+            ("(1...10)", "", "10", ("9",), max_val.format(10, "10" + excl)),
+            ("(-10..-1)", "", "-11", ("-10",), min_val.format(-11, -10)),
+            ("uint", ".size 1", "300", ("255",), max_val.format(300, 255)),
+            ("int", ".size 1", "-129", ("-128", "127"), min_val.format(-129, -128)),
+            ("tstr", ".size 2", '"abc"', ('"ab"',), max_len.format("'abc'", 2)),
+            ("tstr", ".size 2..3", '"a"', ('"ab"', '"abc"'), min_len.format("'a'", 2)),
+            ("bstr", ".size 1..2", "'abc'", ("'a'", "'ab'"), max_len.format("'abc'", 2)),
+            ("bstr", ".size 1..2", "''", ("'a'",), min_len.format("''", 1)),
+            ("uint", ".eq 5", "6", ("5",), mismatch.format(6, 5)),
+            ("tstr", '.eq "hi"', '"ho"', ('"hi"',), mismatch.format("'ho'", "'hi'")),
+            ("tstr", '.eq "\\u00e6"', '"ae"', ('"æ"', '"\\u00e6"'), mismatch.format("'ae'", "'æ'")),
+            ("bool", ".eq true", "false", ("true",), mismatch.format(False, True)),
+            ("5", "", "6", ("5",), mismatch.format(6, 5)),
+            ("uint", ".bits bar", "8", ("0", "5"), bits_msg),
+            ("float16", "", "100000.0", ("65504.0",), float_size.format(r"100000\.0", "float16")),
+            ("float16", "", "-100000.0", ("-65504.0",), float_size.format(r"-100000\.0", "float16")),
+            ("float", ".size 4", big, ("100000.0",), float_size.format(r"1e\+40", "float32")),
+        )
+        bits_group = "\nbar = &(a: 0, b: 2)"
+        parsers = (
+            ("CddlParser", cp_from_cddl),
+            ("DataTranslator", lambda cddl: zcbor.DataTranslator.from_cddl(cddl_string=cddl)),
+            *(
+                (
+                    f"CodeGenerator ({mode})",
+                    lambda cddl, mode=mode: zcbor.CodeGenerator.from_cddl(
+                        cddl_string=cddl, mode=mode, entry_type_names=["foo"], default_bit_size=32
+                    ),
+                )
+                for mode in ("decode", "encode")
+            ),
+        )
+        for type_str, restriction, invalid, valid, message in cases:
+            for name, from_cddl in parsers:
+                for template in ("foo = ? {t} {r} .default {d}", "foo = ? {t} .default {d} {r}"):
+
+                    def cddl(default):
+                        return template.format(t=type_str, r=restriction, d=default) + bits_group
+
+                    with self.subTest(cddl=cddl(invalid), parser=name):
+                        self.assertRaisesRegex(zcbor.CddlParsingError, message, from_cddl, cddl(invalid))
+                    for default in valid:
+                        with self.subTest(cddl=cddl(default), parser=name):
+                            from_cddl(cddl(default))
+
+        # An invalid control group is reported, instead of checking the default against its mask.
+        self.assertRaisesRegex(
+            zcbor.CddlParsingError,
+            r"^a and b in control group baz both have bit number 0\.$",
+            cp_from_cddl,
+            "foo = ? uint .bits baz .default 1\nbaz = &(a: 0, b: 0)",
+        )
+
     def test_invalid_inequality(self):
         outside = {".lt": 1, ".gt": 1, ".ge": 2, ".le": 0}
         inside = {".lt": 2, ".gt": 0, ".ge": 1, ".le": 1}
