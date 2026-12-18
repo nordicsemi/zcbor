@@ -7,3 +7,4 @@ dist/
 twister-out*
 **/twister-out*
 tests/cases/foo.cddl
+/install/

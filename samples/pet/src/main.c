@@ -54,7 +54,8 @@ static void get_pet2(void)
 	struct Pet decoded_pet;
 	int err;
 	uint8_t pet2[30];
-	ZCBOR_STATE_E(encoding_state, 0, pet2, sizeof(pet2), 0);
+	/* With ZCBOR_CANONICAL, each level of nested lists needs a backup. */
+	ZCBOR_STATE_E(encoding_state, 2, pet2, sizeof(pet2), 0);
 	bool r = true;
 	const uint8_t timestamp2[] = { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07 };
 
