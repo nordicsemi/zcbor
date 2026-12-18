@@ -1206,6 +1206,51 @@ ZTEST(cbor_encode_test3, test_empty_range)
 }
 
 
+/* The .default values need a wider type than the bounds would give on their own. */
+ZTEST(cbor_encode_test3, test_wide_default)
+{
+	const uint8_t exp_payload_wide_default1[] = {LIST(1),
+		MAP(0), END
+		END
+	};
+	const uint8_t exp_payload_wide_default2[] = {LIST(5),
+		MAP(1), 0x01, 0x1A, 0x80, 0x00, 0x00, 0x00, END // {1: 2147483648}
+		0x1B, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, // 4294967296
+		0x1B, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // UINT64_MAX
+		0x3B, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // INT64_MIN
+		0x3A, 0x80, 0x00, 0x00, 0x00, // -2147483649
+		END
+	};
+
+	struct WideDefault input1 = {0};
+	struct WideDefault input2 = {
+		.uint1int = 2147483648LL,
+		.uint1int_present = true,
+		.wd_uint = 4294967296ULL,
+		.wd_uint_present = true,
+		.wd_uint64max = UINT64_MAX,
+		.wd_uint64max_present = true,
+		.wd_int = INT64_MIN,
+		.wd_int_present = true,
+		.wd_nint = -2147483649LL,
+		.wd_nint_present = true,
+	};
+
+	uint8_t output[50];
+	size_t out_len;
+
+	int ret = cbor_encode_WideDefault(output, sizeof(output), &input1, &out_len);
+	zassert_equal(ZCBOR_SUCCESS, ret, "%s\n", zcbor_error_str(ret));
+	zassert_equal(sizeof(exp_payload_wide_default1), out_len, NULL);
+	zassert_mem_equal(exp_payload_wide_default1, output, sizeof(exp_payload_wide_default1), NULL);
+
+	ret = cbor_encode_WideDefault(output, sizeof(output), &input2, &out_len);
+	zassert_equal(ZCBOR_SUCCESS, ret, "%s\n", zcbor_error_str(ret));
+	zassert_equal(sizeof(exp_payload_wide_default2), out_len, NULL);
+	zassert_mem_equal(exp_payload_wide_default2, output, sizeof(exp_payload_wide_default2), NULL);
+}
+
+
 ZTEST(cbor_encode_test3, test_float_range)
 {
 	uint8_t output[35];

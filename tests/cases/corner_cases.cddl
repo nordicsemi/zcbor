@@ -150,6 +150,15 @@ EmptyRange = [
 	c: (cUint: uint .lt 0) / (cTstr: tstr),
 ]
 
+; The .default values don't fit in the type the bounds would give on their own.
+WideDefault = [
+	wd_map: {? 1 => int .ge -10 .default 2147483648},
+	?wd_uint: uint .default 4294967296,
+	?wd_uint64max: uint .ge 1 .default 18446744073709551615,
+	?wd_int: int .default -9223372036854775808,
+	?wd_nint: nint .default -2147483649,
+]
+
 FloatOne = 1.0
 
 FloatRange = [

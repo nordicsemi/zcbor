@@ -39,6 +39,7 @@ set(py_command
   ValueRange
   ValueRange2
   EmptyRange
+  WideDefault
   FloatRange
   SingleBstr
   SingleInt

@@ -161,6 +161,10 @@ class Float64(FloatBits):
     prefix = b"\xfb"
 
 
+# The FloatBits class of each CBOR float size (in bytes).
+float_bits_classes = {2: Float16, 4: Float32, 8: Float64}
+
+
 def _custom_float_encoder(encoder, value):
     """
     Custom CBOR encoder for Float16/Float32/Float64 wrappers.
@@ -684,8 +688,8 @@ class CddlParser:
         self.process_modifiers()
         self.post_validate()
 
-    def post_process_control_group(self):
-        self.post_validate_control_group()
+    def post_process_control_group(self, name):
+        self.post_validate_control_group(name)
 
     def parse_type(self, name):
         """Parse a member of my_types or my_control_groups, unless it has already been parsed.
@@ -748,11 +752,12 @@ class CddlParser:
         for my_control_group in my_control_groups:
             my_control_groups[my_control_group].check_references(my_control_group, "control group")
 
-        # post_validate all the definitions.
+        # post_validate all the definitions. Control groups go first, since a .default value is
+        # checked against the mask of its element's control group.
+        for my_control_group in my_control_groups:
+            my_control_groups[my_control_group].post_process_control_group(my_control_group)
         for my_type in my_types:
             my_types[my_type].post_process()
-        for my_control_group in my_control_groups:
-            my_control_groups[my_control_group].post_process_control_group()
         # Find which types can match zero CBOR items: start with none, and recompute until nothing
         # changes. This handles recursive types, and doesn't follow the same references repeatedly.
         empty_types = dict.fromkeys(my_types, False)
@@ -1940,6 +1945,8 @@ class CddlParser:
         if self.type == "BSTR":
             if None not in (self.cbor, self.default):
                 raise CddlParsingError(f"zcbor does not support .default and .cbor(seq) together")
+        if self.default is not None and self.type != "UNION":
+            self.post_validate_default()
 
         # Validation of child elements.
         self.recurse(self.__class__.post_validate, with_default=True)
@@ -1996,14 +2003,60 @@ class CddlParser:
         cddl_str = " ".join(self.cddl_str.split())
         return cddl_str if len(cddl_str) <= 50 else cddl_str[:47] + "..."
 
-    def post_validate_control_group(self):
+    def post_validate_default(self):
+        """Check that the .default value satisfies the restrictions of this element.
+
+        This is done here and not in set_default(), since set_default() can run while the CDDL is
+        still being parsed (when another type needs this element's value, e.g. as a range bound),
+        and then the element's .bits control group may not be parsed yet.
+        A union's default is always one of its members, so it is not checked here.
+        """
+        default = self.default.resolved_value
+
+        def error(msg):
+            raise CddlParsingError(f".default value {default!r} {msg}")
+
+        if self.value is not None and default != self.resolved_value:
+            error(f"does not match the element's value ({self.resolved_value!r}).")
+        bounds_error = self.bounds_error(default)
+        if bounds_error is not None:
+            error(f"doesn't satisfy the element's bounds. {bounds_error}.")
+        if self.bits:
+            mask = self.bits_mask()
+            if default & ~mask:
+                error(f"has bits outside the element's .bits mask ({bin(mask)}).")
+        if self.type == "FLOAT":
+            max_size = self.max_size or 8
+            try:
+                float_bits_classes[max_size](default)
+            except ValueError:
+                error(f"doesn't fit in the element's largest float size (float{max_size * 8}).")
+
+    @staticmethod
+    def is_bit_number(member):
+        """Whether a control group member is valid, i.e. a literal bit number of a uint (0 to 63)."""
+        return member.type == "UINT" and member.value is not None and 0 <= member.value < 64
+
+    def bits_mask(self):
+        """The mask of the bits allowed by this element's .bits control group."""
+        return sum(1 << c.value for c in self.my_control_groups[self.bits.value].value)
+
+    def post_validate_control_group(self, name):
         if self.type != "GROUP":
             raise CddlParsingError(f"control groups must be of GROUP type, got {self.type}.")
+        labels = {}  # The label of the member that has each bit number.
         for c in self.value:
-            if c.type != "UINT" or c.value is None or c.value < 0:
+            label = c.label or c.cddl_str
+            if not self.is_bit_number(c):
                 raise CddlParsingError(
-                    f"control group member {c} of {self} must be literal positive integer."
+                    f"{label} in control group {name} must be a literal bit number from 0 to 63."
                 )
+            if c.value in labels:
+                raise CddlParsingError(
+                    f"{labels[c.value]} and {label} in control group {name} both have bit number "
+                    f"{c.value}."
+                )
+            labels[c.value] = label
 
     def partition_str(self, instr, elem_regex):
         """Partition `instr` into a list of strings, each matching `elem_regex`"""
@@ -2397,7 +2450,7 @@ class DataTranslator(CddlXcoder):
         self._decode_assert(error is None, lambda: error)
         if self.type == "UINT":
             if self.bits:
-                mask = sum(((1 << b.value) for b in self.my_control_groups[self.bits.value].value))
+                mask = self.bits_mask()
                 self._decode_assert(not (obj & ~mask), lambda: "Allowed bitmask: " + bin(mask))
 
     def _check_key(self, obj):
@@ -2903,9 +2956,9 @@ class CodeGenerator(CddlXcoder):
         self.set_id_prefix()
         super().post_process()
 
-    def post_process_control_group(self):
+    def post_process_control_group(self, name):
         self.set_id_prefix()
-        super().post_process_control_group()
+        super().post_process_control_group(name)
 
     def id(self, with_prefix=True):
         """Add uniqueness to the base name."""
@@ -3347,7 +3400,12 @@ class CodeGenerator(CddlXcoder):
             lowest, highest = self.int_bounds()
             lowest = default_min if lowest is None else lowest
             highest = default_max if highest is None else highest
-            for v in [self.value or 0, highest, lowest]:
+            values = [self.value or 0, highest, lowest]
+            if self.default is not None:
+                # The default value is assigned to the same variable, so it must fit.
+                values.append(self.default.value)
+
+            for v in values:
                 if self.type == "UINT":
                     if v > UINT32_MAX:
                         bit_size = 64
