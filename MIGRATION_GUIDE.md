@@ -20,6 +20,11 @@
 * Integers above 0xffffffffffffffff (UINT64_MAX) or below -0x10000000000000000 are now errors, since CBOR can't encode them.
   0.9.x accepted some of them, e.g. `uint .le 0x10000000000000000`.
 
+* A `.bits` control group that has a bit number above 63, or gives two labels the same bit number, e.g. `&(a: 64)` or `&(a: 0, b: 0)`, is now an error, which 0.9.x accepted.
+  A uint only has bits 0 to 63, and for a higher bit number the generated code used a shift that is undefined in C.
+  With a repeated bit number, the wrong bits were allowed: the generated code numbered the labels 0, 1, 2, ... in its enum instead of using their bit numbers, and Python validation rejected the repeated bit and allowed a different bit instead.
+  Remove the extra labels, or give each label its own bit number from 0 to 63.
+
 * Python validation (`DataTranslator`, `zcbor validate` and `zcbor convert`) now counts `tstr .size` in UTF-8 bytes, like the generated C code, so e.g. `"æ"` no longer passes `tstr .size 1`.
 
 * `.size` with a range is no longer accepted for integers (e.g. `uint .size (1..2)`); RFC 8610 doesn't define it.

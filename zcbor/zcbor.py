@@ -684,8 +684,8 @@ class CddlParser:
         self.process_modifiers()
         self.post_validate()
 
-    def post_process_control_group(self):
-        self.post_validate_control_group()
+    def post_process_control_group(self, name):
+        self.post_validate_control_group(name)
 
     def parse_type(self, name):
         """Parse a member of my_types or my_control_groups, unless it has already been parsed.
@@ -752,7 +752,7 @@ class CddlParser:
         for my_type in my_types:
             my_types[my_type].post_process()
         for my_control_group in my_control_groups:
-            my_control_groups[my_control_group].post_process_control_group()
+            my_control_groups[my_control_group].post_process_control_group(my_control_group)
         # Find which types can match zero CBOR items: start with none, and recompute until nothing
         # changes. This handles recursive types, and doesn't follow the same references repeatedly.
         empty_types = dict.fromkeys(my_types, False)
@@ -1996,14 +1996,31 @@ class CddlParser:
         cddl_str = " ".join(self.cddl_str.split())
         return cddl_str if len(cddl_str) <= 50 else cddl_str[:47] + "..."
 
-    def post_validate_control_group(self):
+    @staticmethod
+    def is_bit_number(member):
+        """Whether a control group member is valid, i.e. a literal bit number of a uint (0 to 63)."""
+        return member.type == "UINT" and member.value is not None and 0 <= member.value < 64
+
+    def bits_mask(self):
+        """The mask of the bits allowed by this element's .bits control group."""
+        return sum(1 << c.value for c in self.my_control_groups[self.bits.value].value)
+
+    def post_validate_control_group(self, name):
         if self.type != "GROUP":
             raise CddlParsingError(f"control groups must be of GROUP type, got {self.type}.")
+        labels = {}  # The label of the member that has each bit number.
         for c in self.value:
-            if c.type != "UINT" or c.value is None or c.value < 0:
+            label = c.label or c.cddl_str
+            if not self.is_bit_number(c):
                 raise CddlParsingError(
-                    f"control group member {c} of {self} must be literal positive integer."
+                    f"{label} in control group {name} must be a literal bit number from 0 to 63."
                 )
+            if c.value in labels:
+                raise CddlParsingError(
+                    f"{labels[c.value]} and {label} in control group {name} both have bit number "
+                    f"{c.value}."
+                )
+            labels[c.value] = label
 
     def partition_str(self, instr, elem_regex):
         """Partition `instr` into a list of strings, each matching `elem_regex`"""
@@ -2397,7 +2414,7 @@ class DataTranslator(CddlXcoder):
         self._decode_assert(error is None, lambda: error)
         if self.type == "UINT":
             if self.bits:
-                mask = sum(((1 << b.value) for b in self.my_control_groups[self.bits.value].value))
+                mask = self.bits_mask()
                 self._decode_assert(not (obj & ~mask), lambda: "Allowed bitmask: " + bin(mask))
 
     def _check_key(self, obj):
@@ -2903,9 +2920,9 @@ class CodeGenerator(CddlXcoder):
         self.set_id_prefix()
         super().post_process()
 
-    def post_process_control_group(self):
+    def post_process_control_group(self, name):
         self.set_id_prefix()
-        super().post_process_control_group()
+        super().post_process_control_group(name)
 
     def id(self, with_prefix=True):
         """Add uniqueness to the base name."""

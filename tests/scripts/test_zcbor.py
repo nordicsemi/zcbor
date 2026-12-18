@@ -2819,10 +2819,34 @@ Cannot have .size before type
 
     def test_control_group_member_type(self):
         exc = self.do_test_exception("foo = &(1, int)")
-        self.assertRegex(
-            str(exc),
-            r"control group member INT of GROUP\[(.|[\s])*?\] must be literal positive integer\.",
-        )
+        self.assertEqual("int in control group foo must be a literal bit number from 0 to 63.", str(exc))
+
+    def test_repeated_bit_number(self):
+        for cddl_string, message in (
+            (
+                "test = uint .bits f\nf = &(a: 0, b: 0, c: 2)",
+                "a and b in control group f both have bit number 0.",
+            ),
+            (
+                "test = uint .bits my-f\nmy-f = &(a: 1, b: 2, 2)",
+                "b and 2 in control group my-f both have bit number 2.",
+            ),
+        ):
+            with self.subTest(cddl_string=cddl_string):
+                exc = self.do_test_exception(cddl_string)
+                self.assertEqual(message, str(exc))
+
+    def test_bit_number_range(self):
+        for cddl_string in (
+            "test = [? foo: uint .bits f .default 0]\nf = &(a: 18446744073709551615)",
+            "test = uint .bits f\nf = &(a: 64)",
+        ):
+            with self.subTest(cddl_string=cddl_string):
+                exc = self.do_test_exception(cddl_string)
+                self.assertEqual(
+                    "a in control group f must be a literal bit number from 0 to 63.", str(exc)
+                )
+        render_code("test = uint .bits f\nf = &(a: 63)").render_c_file("test.h", "decode")
 
     def test_float_size(self):
         exc = self.do_test_exception("foo = float .size 2..9")
@@ -2892,6 +2916,13 @@ class TestUnknownTypeCLI(PopenTest, TempdTest):
             "colors = &(red: 1, blue: 2)\nfoo = [c: colors]",
             ["-t", "foo"],
             "colors is a choice from group (&(...))",
+        )
+
+    def test_repeated_bit_number(self):
+        self.do_test_cli_error(
+            "foo = uint .bits f\nf = &(a: 0, b: 0, c: 2)",
+            ["-t", "foo"],
+            "CDDL parsing error:\na and b in control group f both have bit number 0.\n",
         )
 
     def test_unknown_range_bound(self):
